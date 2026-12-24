@@ -69,6 +69,7 @@ class TTSEngine:
     """
 
     BLOCKSIZE = _BLOCKSIZE
+    DEAD_AFTER_S = 2.0          # a playing stream asks for audio every ~85 ms; 2 s of silence = it died
     # When the turn's first sentence started sounding (perf_counter); the loop resets it per turn
     # to log how long the user waited.
     first_audio_at: float | None = None
@@ -93,6 +94,7 @@ class TTSEngine:
         # Continuous stream
         self._stream:        sd.OutputStream | None = None
         self._stream_device                         = None
+        self._heard_at                              = 0.0    # last time the sound card asked for audio
 
         # Synthesis queue
         self._synth_q:    stdlib_queue.Queue    = stdlib_queue.Queue()
@@ -163,6 +165,7 @@ class TTSEngine:
     # ─────────────────────────────────────────────────────────────────────────
 
     def _callback(self, outdata: np.ndarray, frames: int, time, status) -> None:
+        self._heard_at = perf_counter()
         out    = np.zeros(frames, dtype=np.float32)
         filled = 0
 
@@ -261,10 +264,8 @@ class TTSEngine:
         self._interrupted.clear()
 
         desired = self._out_device_ref[0]
-        if self._stream is not None and self._stream_device != desired:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
+        if self._stream is not None and (self._stream_device != desired or self._stream_dead()):
+            self._close_stream()
 
         if self._stream is None:
             self._stream_device = desired
@@ -279,13 +280,47 @@ class TTSEngine:
                 kwargs["device"] = desired
             self._stream = sd.OutputStream(**kwargs)
             self._stream.start()
+            self._heard_at = perf_counter()
 
         self._synth_q.put((caption, text))
 
+    def _stream_dead(self) -> bool:
+        """An open stream the sound card stopped asking audio from. A monitor's speaker (HDMI/DisplayPort)
+        disappears while the monitor sleeps: the stream opened before stayed silent and drain() waited
+        forever, "Respondendo..." with nothing playing (installed 1.4.0, after a nap in the tray)."""
+        return self._stream is not None and perf_counter() - self._heard_at > self.DEAD_AFTER_S
+
+    def _close_stream(self) -> None:
+        stream, self._stream = self._stream, None
+        try:
+            stream.abort()
+            stream.close()
+        except Exception as e:                              # noqa: BLE001 — a dead device may refuse
+            log.warning("[TTS] Could not close the old audio stream: %s", e)
+
+    def _reopen_stream(self) -> bool:
+        """Opens the output again (same device); False when the device does not take it either."""
+        self._close_stream()
+        kwargs = dict(samplerate=self._sample_rate, channels=1, dtype="float32", blocksize=self.BLOCKSIZE,
+                      callback=self._callback)
+        if self._stream_device is not None:
+            kwargs["device"] = self._stream_device
+        try:
+            self._stream = sd.OutputStream(**kwargs)
+            self._stream.start()
+            self._heard_at = perf_counter()
+            return True
+        except Exception as e:                              # noqa: BLE001
+            log.warning("[TTS] Could not reopen the audio output: %s", e)
+            self._stream = None
+            return False
+
     async def drain(self) -> None:
-        """Waits for synthesis + playback to finish."""
+        """Waits for synthesis + playback to finish. Never forever: a stream that stopped playing is
+        opened again once; if that does not play either, what was left is dropped."""
         while not self._synth_q.empty() or self._synth_busy:
             await asyncio.sleep(0.02)
+        reopened = False
         while True:
             with self._buf_lock:
                 empty = (
@@ -294,6 +329,15 @@ class TTSEngine:
                 )
             if empty:
                 break
+            if self._stream is None or self._stream_dead():
+                if not reopened:
+                    log.warning("[TTS] The audio output stopped playing; opening it again")
+                    reopened = True
+                    if self._reopen_stream():
+                        continue
+                log.warning("[TTS] Audio output still silent; dropping the rest of the reply")
+                self.interrupt()
+                return
             await asyncio.sleep(0.02)
         await asyncio.sleep(self.BLOCKSIZE / self._sample_rate * 3)
 

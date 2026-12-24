@@ -420,3 +420,29 @@ def test_laco_do_modelo_para_no_limite_de_rodadas():
 def test_referencia_so_entra_quando_o_pedido_cita_a_api():
     assert "google-genai" in code_agent.references("Cria um agente com o Gemini")
     assert code_agent.references("faz uma planilha de gastos") == ""
+
+
+def test_pasta_temporaria_do_app_empacotado_nao_quebra_o_script(tmp_path):
+    """No app instalado, o PyInstaller cria uma pasta do matplotlib ao abrir e apaga ao sair, com a trava
+    já ligada: todo script terminava em "Bloqueado" (1.4.0). Reproduz o mesmo arranjo num processo à parte."""
+    import json
+    import subprocess
+    import sys
+
+    trabalho, rascunho, fora = tmp_path / "trabalho", tmp_path / "rascunho", tmp_path / "fora"
+    for p in (trabalho, rascunho, fora):
+        p.mkdir()
+    (rascunho / "s.py").write_text("print('ok')", encoding="utf-8")
+    (rascunho / "s.in").write_bytes(b"")
+    job = rascunho / "s.json"
+    job.write_text(json.dumps({"script": str(rascunho / "s.py"), "output": str(rascunho / "s.out"),
+                               "workspace": str(trabalho), "scratch": str(rascunho), "readable": [],
+                               "input": str(rascunho / "s.in"), "waiting": str(rascunho / "s.wait")}), encoding="utf-8")
+    inicio = (f"import atexit, os, shutil, sys, tempfile; d = tempfile.mkdtemp(dir=r'{fora}'); "
+              "os.environ['MPLCONFIGDIR'] = d; atexit.register(shutil.rmtree, d, ignore_errors=True); "
+              f"sys.frozen = True; from pidreams.code import sandbox; sys.exit(sandbox.run(r'{job}'))")
+    feito = subprocess.run([sys.executable, "-c", inicio], capture_output=True, text=True, timeout=60)
+    saida = (rascunho / "s.out").read_text(encoding="utf-8")
+    assert feito.returncode == 0 and "Bloqueado" not in saida + feito.stderr
+    assert saida.strip() == "ok"
+    assert list(fora.iterdir()) == []                       # a pasta do PyInstaller foi apagada antes da trava

@@ -45,7 +45,9 @@ def index(name: str | None, kind: str) -> int | None:
         return None
     host = _default_host()
     for i, d in enumerate(devices_found):
-        if d["name"] == name and d["hostapi"] == host and d[_CHANNELS[kind]] > 0:
+        # Compared without the edge spaces: Windows names a monitor 'U34G4C (6- HD Audio Driver for ' and the
+        # saved name had lost the trailing space, so the chosen speaker was never found.
+        if d["name"].strip() == name.strip() and d["hostapi"] == host and d[_CHANNELS[kind]] > 0:
             return i
     log.warning("Audio device '%s' not found; using the Windows default", name)
     return None

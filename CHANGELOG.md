@@ -6,6 +6,21 @@ notas completas na [página de releases](https://github.com/Pedro-Bianco/3-14-DR
 
 ## [Não lançado]
 
+## [1.4.1] - 2026-12-24
+
+### Corrigido
+
+- No app instalado, todo script do Smart PI e do modo Desenvolvimento terminava com "Bloqueado" (uma pasta
+  temporária do empacotamento era apagada com a trava já ligada), e o PI tentava de novo um script que
+  tinha funcionado.
+- O Smart PI não termina mais com "vou rodar o código agora" ou com o código colado na resposta sem
+  rodar: volta ao trabalho. Se ainda assim disser que criou um arquivo que não existe, o próprio PI
+  avisa na tela e na fala.
+- Depois de um tempo dormindo na bandeja, o PI podia gerar a resposta e ficar em "Respondendo..." sem
+  som nenhum: o alto-falante do monitor some enquanto a tela dorme. Agora a saída de som é aberta de
+  novo, e o PI nunca fica preso esperando um som que não toca.
+- O alto-falante escolhido é encontrado mesmo quando o Windows põe um espaço no fim do nome dele.
+
 ## [1.4.0] - 2026-12-24
 
 ### Adicionado
@@ -157,7 +172,8 @@ notas completas na [página de releases](https://github.com/Pedro-Bianco/3-14-DR
 - Revisão de licenças e termos de uso: câmera com o Qwen3-VL 2B (Apache-2.0), rádios pelo DNS do
   Radio Browser e licenças documentadas em `THIRD_PARTY_NOTICES.md`.
 
-[Não lançado]: https://github.com/Pedro-Bianco/3-14-DREAMS/compare/v1.4.0...HEAD
+[Não lançado]: https://github.com/Pedro-Bianco/3-14-DREAMS/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.3.0
 [1.2.1]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.2.1

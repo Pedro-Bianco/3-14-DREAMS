@@ -58,3 +58,66 @@ def test_legenda_some_no_silencio_e_na_interrupcao():
     assert tts.SPEAKING_TEXT[0] == "Outra frase."
     engine.interrupt()
     assert tts.SPEAKING_TEXT[0] == "" and not engine._captions
+
+
+class _SaidaMuda:
+    """Uma saída de som que abriu mas nunca pede áudio (o alto-falante do monitor que dormiu)."""
+    def __init__(self, **_kw):
+        pass
+
+    def start(self):
+        pass
+
+    def abort(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _motor_com_saida(monkeypatch, saida):
+    import asyncio
+
+    engine = _motor_sem_voz()
+    engine._synth_busy, engine._sample_rate, engine._stream_device = False, 24000, None
+    engine._stream, engine._heard_at = _SaidaMuda(), 0.0       # aberta há muito tempo e calada
+    relogio = iter(range(100, 10_000))                         # cada consulta, um segundo depois
+    monkeypatch.setattr(tts, "perf_counter", lambda: float(next(relogio)))
+    monkeypatch.setattr(tts.sd, "OutputStream", saida)
+    return engine, asyncio
+
+
+def test_saida_que_parou_de_tocar_nao_trava_o_pi(monkeypatch):
+    """Depois de um cochilo na bandeja, o PI ficava em "Respondendo..." para sempre (1.4.0 instalada)."""
+    aberturas = []
+    engine, asyncio = _motor_com_saida(monkeypatch, lambda **kw: aberturas.append(kw) or _SaidaMuda())
+    _enfileirar(engine, "Frase que não toca.", pedacos=3)
+    asyncio.run(asyncio.wait_for(engine.drain(), timeout=5))   # termina, não fica esperando
+    assert len(aberturas) == 1                                 # tentou abrir a saída de novo uma vez
+    assert not engine._play_buf                                # e largou o resto quando nem assim tocou
+
+
+def test_saida_reaberta_toca_o_resto(monkeypatch):
+    class _SaidaViva(_SaidaMuda):
+        def __init__(self, **kw):
+            self._callback = kw["callback"]
+
+        def start(self):                                       # a placa pede todo o áudio de uma vez
+            out = np.zeros((10_000, 1), dtype=np.float32)
+            self._callback(out, 10_000, None, None)
+            self.tocado = out
+
+    engine, asyncio = _motor_com_saida(monkeypatch, _SaidaViva)
+    _enfileirar(engine, "Agora toca.", pedacos=2)
+    asyncio.run(asyncio.wait_for(engine.drain(), timeout=5))
+    assert engine._stream.tocado[:200, 0].max() > 0            # a frase saiu pela saída nova
+
+
+def test_dispositivo_encontrado_mesmo_com_espaco_no_fim(monkeypatch):
+    from pidreams.audio import devices
+
+    lista = [{"name": "Mapeador", "hostapi": 0, "max_output_channels": 2, "max_input_channels": 0},
+             {"name": "Monitor (6- HD Audio Driver for ", "hostapi": 0, "max_output_channels": 2,
+              "max_input_channels": 0}]
+    monkeypatch.setattr(devices.sd, "query_devices", lambda *a: lista if not a else lista[0])
+    assert devices.index("Monitor (6- HD Audio Driver for", "output") == 1

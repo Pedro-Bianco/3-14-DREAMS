@@ -16,11 +16,12 @@ _SW_RESTORE = 9
 _mutex = None                   # keeps the handle alive while the app runs
 
 
-def acquire(window_title: str) -> bool:
-    """True if this is the only instance; False if another one is already open."""
+def acquire(window_title: str, name: str = _MUTEX_NAME) -> bool:
+    """True if this is the only instance; False if another one is already open. name: the tests use
+    their own, so an installed PI that is open neither fails them nor gets woken by them."""
     global _mutex
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _mutex = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+    _mutex = kernel32.CreateMutexW(None, False, name)
     if ctypes.get_last_error() != _ERROR_ALREADY_EXISTS:
         return True
 

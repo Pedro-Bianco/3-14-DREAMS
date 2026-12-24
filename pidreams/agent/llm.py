@@ -265,7 +265,7 @@ class LLMAgent:
         rounds_done = 0
         retried_language = False
         retried_empty = False
-        reviewed = False
+        reviews = 0                    # a reply goes back at most twice per request
         self.used_tool = False         # replies that used a tool are not cached
         while True:
             rounds_done += 1
@@ -364,8 +364,8 @@ class LLMAgent:
                 ]
             self.history.append(assistant_entry)
 
-            if not calls and self._review and not reviewed:
-                reviewed = True
+            if not calls and self._review and reviews < 2:
+                reviews += 1
                 objection = self._review(reply)
                 if objection:
                     log.info(f"[Reply sent back: {said(objection)}]")

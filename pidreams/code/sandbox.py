@@ -161,9 +161,21 @@ def run(job_file: str) -> int:
     code = Path(job["script"]).read_text(encoding="utf-8")
     out = open(job["output"], "w", encoding="utf-8", buffering=1)   # the packaged app has no console
     sys.stdout = sys.stderr = out
+    # The packaged app's matplotlib runtime hook made a temp folder at start and removes it at exit, when
+    # the guard below is on: every script then ended with "Bloqueado" and the model kept retrying a
+    # script that had worked (installed 1.4.0). Removed now, before the guard, and not again at exit.
+    import atexit
+    import shutil
+    import tempfile
+
+    startup_dir = os.environ.get("MPLCONFIGDIR")
+    if startup_dir and getattr(sys, "frozen", False):
+        shutil.rmtree(startup_dir, ignore_errors=True)
+        atexit.unregister(shutil.rmtree)
     os.environ["MPLBACKEND"] = "Agg"                          # charts go to files, never a window
     os.environ["MPLCONFIGDIR"] = str(scratch / "matplotlib")
     os.environ["TEMP"] = os.environ["TMP"] = str(scratch)     # tempfile works inside the allowed folders
+    tempfile.tempdir = str(scratch)                           # in case something asked for it before
     os.chdir(workspace)
     sys.path.insert(0, str(workspace))
     import builtins

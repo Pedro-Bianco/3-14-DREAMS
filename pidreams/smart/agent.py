@@ -168,6 +168,20 @@ def _spoken(text: str) -> str:
 
 
 # A file name in a reply: a word with one of the extensions the Smart PI writes.
+_PROMISE = re.compile(r"\b(vou|irei|vamos)\s+(agora\s+)?(rodar|executar|criar|gerar|gravar|salvar|corrigir)\b", re.I)
+_OFFER = re.compile(r"\b(se (você )?quiser|posso|quer que|deseja)\b", re.I)
+
+
+def _promises(reply: str) -> bool:
+    """A sentence that says it will do something now ("vou rodar o código agora."), not an offer
+    ("se quiser, vou gerar um gráfico") or a question."""
+    for sentence in re.findall(r"[^.!?\n]+[.!?]?", reply):
+        if _PROMISE.search(sentence) and not _OFFER.search(sentence) and not sentence.rstrip().endswith("?"):
+            return True
+    return False
+
+
+_CODE_BLOCK = re.compile(r"^```|^(import |from \w+ import |def |df\[|plt\.)", re.M)
 _FILE_NAME = re.compile(r"[\w\-./\\]+\.(?:py|md|txt|csv|json|xlsx|xls|png|jpg|html|pdf|docx|toml|yaml|yml|ipynb)\b",
                         re.I)
 _FILES_CONNECTION = chat_tools.mcp_tool_name("arquivos")     # the Smart PI has its own, bound to its folder
@@ -184,6 +198,7 @@ class SmartTools(CodeAgentTools):
                          needs_approval=needs_approval or (lambda action: False))
         self._session_schemas: list[dict] | None = None
         self._last_call: str | None = None
+        self._acted = False                             # ran or wrote something in this request
         self.checkpoint: Checkpoint | None = None       # this request's restore point, taken at its first change
         self.last_checkpoint: Checkpoint | None = None  # what Desfazer pedido puts back
 
@@ -207,6 +222,7 @@ class SmartTools(CodeAgentTools):
         super().new_request()
         self._last_call = None
         self.checkpoint = None
+        self._acted = False
 
     def activity(self, kind: str, text: str, **extra) -> None:
         self._emit("smart_activity", {"tipo": kind, "texto": text, **extra})
@@ -239,6 +255,11 @@ class SmartTools(CodeAgentTools):
     def shape(self, reply: str) -> str:
         """The opening sentences are spoken; when markdown follows, the whole reply goes to the screen
         as a card (smart_card) and only that opening is said."""
+        if missing := self._missing(reply):
+            # Sent back twice and still claiming it: the person hears the truth from the harness.
+            notice = f"Atenção: {', '.join(missing)} não foi criado."
+            self.activity("aviso", notice)
+            reply = notice + "\n\n" + reply
         lines = reply.strip().splitlines()
         end = 0                        # the opening: lines of plain prose up to a blank line or markdown
         while end < len(lines) and lines[end].strip() and not _MARKDOWN_LINE.match(lines[end]):
@@ -253,15 +274,25 @@ class SmartTools(CodeAgentTools):
     def review(self, reply: str) -> str | None:
         """A final reply that names a file missing from the folder goes back to the model (it claimed
         "agente_matematica.md criado" after two web searches and no write, app test 2026-12-20)."""
+        missing = self._missing(reply)
+        if missing:
+            self.activity("aviso", "A resposta citava " + ", ".join(missing) + ", que não existe: voltei ao trabalho")
+            return (f"[Aviso] Sua resposta cita {', '.join(missing)}, mas isso não existe na pasta. Se o pedido era "
+                    "criar, grave agora com escrever_arquivo ou executar_python e confira. Se não der, diga a verdade "
+                    "ao usuário. Não diga que criou o que não gravou.")
+        # The installed app's first test (2026-12-24): "vou rodar o código agora" and the script pasted in
+        # the answer, never run; the request ended there.
+        if _promises(reply) or (_CODE_BLOCK.search(reply) and not self._acted):
+            self.activity("aviso", "A resposta prometia ou mostrava código sem rodar: voltei ao trabalho")
+            return ("[Aviso] Sua resposta mostra código ou promete fazer algo, mas você não fez. Rode agora com "
+                    "executar_python (ou grave com escrever_arquivo) e responda com o resultado, sem colar o código.")
+        return None
+
+    def _missing(self, reply: str) -> list[str]:
+        """Files the reply names that are not in the folder."""
         names = {Path(k).name for k in runner.snapshot(self._folder())}
-        missing = [n for n in dict.fromkeys(_FILE_NAME.findall(reply))
-                   if (path := self._inside(n)) is not None and not path.exists() and Path(n).name not in names]
-        if not missing:
-            return None
-        self.activity("aviso", "A resposta citava " + ", ".join(missing) + ", que não existe: voltei ao trabalho")
-        return (f"[Aviso] Sua resposta cita {', '.join(missing)}, mas isso não existe na pasta. Se o pedido era "
-                "criar, grave agora com escrever_arquivo ou executar_python e confira. Se não der, diga a verdade "
-                "ao usuário. Não diga que criou o que não gravou.")
+        return [n for n in dict.fromkeys(_FILE_NAME.findall(reply))
+                if (path := self._inside(n)) is not None and not path.exists() and Path(n).name not in names]
 
     def run_options(self) -> dict:
         """Scripts see only the Smart PI's folder (not the Arquivos connection's folders)."""
@@ -281,6 +312,8 @@ class SmartTools(CodeAgentTools):
             self.failures += 1
             return "[Erro] Você acabou de fazer exatamente esta chamada. Use o resultado anterior ou mude a chamada."
         self._last_call = call
+        if name in ("executar_python", "escrever_arquivo", "editar_arquivo"):
+            self._acted = True
         if name == "executar_python":
             self._restore_point().save_all()
             self._restore_point().keep()

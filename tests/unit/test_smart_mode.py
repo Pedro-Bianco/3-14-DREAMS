@@ -179,7 +179,7 @@ class _Modelo:
 
 def _conversa(tools, modelo, pedido):
     agente = llm.LLMAgent(system_prompt=smart.prompt(), tools=tools.schemas, dispatch=tools.dispatch,
-                          max_rounds=smart.MAX_ROUNDS, review=tools.review)
+                          max_rounds=smart.MAX_ROUNDS, review=tools.review, shape=tools.shape)   # como no app
     agente._client = modelo
 
     async def responde():
@@ -220,22 +220,37 @@ def test_resposta_que_cita_arquivo_nao_gravado_volta_ao_trabalho(pasta):
     ])
     tools.dispatch = _sem_web(tools.dispatch)
     falas = _conversa(tools, modelo, "crie um agente professor de matemática")
-    assert falas == ["Criei agente_matematica.md com o prompt do professor."]
+    assert falas == ["Criei agentematematica.md com o prompt do professor."]   # a fala sai sem os sinais do markdown
     assert (pasta / "agente_matematica.md").is_file()
     aviso = [m for m in modelo.recebido[2][0] if m["role"] == "system" and "[Aviso]" in m["content"]]
     assert aviso and "agente_matematica.md" in aviso[0]["content"]
 
 
-def test_revisao_aceita_arquivos_que_existem_e_volta_so_uma_vez(pasta):
+def test_revisao_aceita_arquivos_que_existem_e_volta_no_maximo_duas_vezes(pasta):
     (pasta / "sub").mkdir()
     (pasta / "sub" / "dados.csv").write_text("a\n1\n", encoding="utf-8")
     tools = _tools(pasta)
     assert tools.review("O total está em dados.csv e sub/dados.csv.") is None
     assert tools.review("Sem arquivos nesta resposta.") is None
     assert "fantasma.py" in tools.review("Criei fantasma.py.")
-    modelo = _Modelo(["Criei fantasma.py.", "Não consegui gravar fantasma.py."])
+    eventos = []
+    tools = _tools(pasta, eventos)
+    modelo = _Modelo(["Criei fantasma.py.", "Criei sim o fantasma.py.", "Pronto, fantasma.py está gravado."])
     falas = _conversa(tools, modelo, "crie fantasma.py")
-    assert falas == ["Não consegui gravar fantasma.py."]       # avisado uma vez; a segunda resposta passa
+    # Voltou duas vezes; na terceira o próprio PI avisa, diga o modelo o que disser.
+    assert falas[0] == "Atenção: fantasma.py não foi criado."
+    assert any(e == "smart_activity" and d["texto"] == "Atenção: fantasma.py não foi criado." for e, d in eventos)
+
+
+def test_revisao_pega_promessa_e_codigo_colado_sem_rodar(pasta):
+    tools = _tools(pasta)
+    tools.new_request()
+    assert "[Aviso]" in tools.review("Corrigi o script. Vou rodar o código agora.")
+    assert "[Aviso]" in tools.review("Aqui está:\n```python\nimport pandas as pd\nprint(1)\n```")
+    assert tools.review("Se quiser, vou gerar um gráfico com os totais.") is None      # oferta, não promessa
+    assert tools.review("Quer que eu rode os testes?") is None
+    tools.dispatch("executar_python", {"codigo": "print(42)", "descricao": "conta"})
+    assert tools.review("Rodei isto:\n```python\nprint(42)\n```\nDeu 42.") is None   # mostrar o que rodou pode
 
 
 def _sem_web(dispatch):
