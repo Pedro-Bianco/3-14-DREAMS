@@ -12,6 +12,7 @@ import ctypes.wintypes
 import queue
 import datetime
 import webbrowser
+from pathlib import Path
 from pidreams import pc
 from pidreams.agent import problems
 from pidreams.agent.loop import run_agent
@@ -29,7 +30,7 @@ from pidreams.plugins.manager import ServiceManager
 from pidreams.mcp import confirmation
 from pidreams.mcp.connections import Connections
 from pidreams.pc.games import game_running
-from pidreams.ui import appearances, theme
+from pidreams.ui import appearances, markdown_view, theme
 from pidreams.ui.boot_splash import BootSplash
 from pidreams.ui.tray import TrayIcon
 from pidreams.ui.widgets import SystemMonitor, WeatherFetcher, MeterWidget
@@ -46,7 +47,13 @@ from pidreams.audio import tts as tts_module
 from pidreams.monitor.agent import MonitorAgentTools
 from pidreams.monitor.radio import RadioPlayer
 from pidreams.ui.monitor_view import MonitorView
+from pidreams.code.agent import CodeAgentTools
+from pidreams.smart.agent import SmartTools
+from pidreams.smart.bridge import Bridge
+from pidreams.smart.permissions import valid_folder
 from pidreams.research.agent import ResearchAgentTools
+from pidreams.ui.code_view import CodeView
+from pidreams.ui.smart_view import SmartView
 from pidreams.ui.research_view import ResearchView
 
 log = logging.getLogger(__name__)
@@ -141,6 +148,18 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
         self._monitor_ref = {"on": False, "fresh": False, "tools": MonitorAgentTools(
             self._emit, radio=self._radio, satellites=lambda: self._monitor_view.satellites,
             selected_flight=lambda: self._monitor_view.selected_flight())}
+        # Desenvolvimento: every script waits for the person's Executar; Parar kills it.
+        self._code_ref = {"on": False, "fresh": False, "tools": CodeAgentTools(self._emit)}
+        self._smart_ref = {"on": False, "fresh": False, "tools": SmartTools(self._emit)}
+        # The `pi` command and the VS Code panel talk to the Smart PI through it (127.0.0.1, with a token).
+        self._bridge = Bridge(submit=self._bridge_submit, stop=self._smart_ref["tools"].stop,
+                              undo=lambda: self._smart_ref["tools"].undo() is not None,
+                              state=lambda: {"pasta": SETTINGS.get("smart.pasta"), "aberto": self._smart_ref["on"],
+                                             "ocupado": self._agent_working})
+        try:
+            self._bridge.start()
+        except OSError as e:
+            log.warning("[Smart] bridge did not start: %s", e)
         self._research_ref = {"on": False, "fresh": False,
                               "tools": ResearchAgentTools(self._emit, kb_store=lambda: self._kb_store)}
 
@@ -254,15 +273,21 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
         self._monitor_button.pack(padx=theme.px(4), **pad)
         self._research_button = theme.button(hdr, "Pesquisa profunda", self._toggle_research, kind="primary", icon="search")
         self._research_button.pack(padx=theme.px(4), **pad)
+        self._code_button = theme.button(hdr, "Desenvolvimento", self._toggle_code, kind="primary", icon="code")
+        self._code_button.pack(padx=theme.px(4), **pad)
+        self._smart_button = theme.button(hdr, "Smart PI", self._toggle_smart, kind="primary", icon="smart")
+        self._smart_button.pack(padx=theme.px(4), **pad)
         # Saved settings apply right away: audio devices and volume (the prompt,
         # the voice and the weather subscribe on their own).
         SETTINGS.subscribe(lambda st: self.root.after(0, self._apply_settings, st))
         theme.button(hdr, "Dados", lambda: os.startfile(paths.user_data_dir()), icon="folder").pack(padx=theme.px(4), **pad)
         theme.button(hdr, "Log", lambda: os.startfile(paths.logs_dir()), icon="log").pack(padx=theme.px(4), **pad)
 
-        # Assistant state in the middle: colored dot + the agent's own text.
+        # Assistant state in the middle of the free space: colored dot + the agent's own text. Packed last,
+        # it gets only what the buttons leave (placed at the window's center it covered them on narrower
+        # windows).
         status = tk.Frame(hdr, bg=theme.GLASS)
-        status.place(relx=0.5, rely=0.5, anchor="center")
+        status.pack(side=tk.LEFT, expand=True)
         size = theme.px(10)
         self._status_dot = tk.Canvas(status, width=size, height=size, bg=theme.GLASS, highlightthickness=0)
         self._status_dot.create_oval(0, 0, size - 1, size - 1, fill=theme.MUTED, width=0, tags="dot")
@@ -423,6 +448,17 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
                                            on_cancel=self._research_ref["tools"].cancel,
                                            on_answer=self._research_ref["tools"].answer)
 
+        code_tools = self._code_ref["tools"]
+        self._code_view = CodeView(parent, on_close=self._close_code, on_approve=code_tools.approve,
+                                   on_refuse=code_tools.refuse, on_stop=code_tools.stop,
+                                   on_input=code_tools.send_input, on_rerun=code_tools.rerun,
+                                   on_file_added=self._code_file_added)
+        smart_tools = self._smart_ref["tools"]
+        self._smart_view = SmartView(parent, folder=lambda: Path(SETTINGS.get("smart.pasta")),
+                                     on_close=self._close_smart, on_stop=smart_tools.stop,
+                                     on_undo=lambda: smart_tools.undo() is not None, on_switch=self._smart_switch,
+                                     recent=lambda: SETTINGS.get("smart.recentes") or [])
+
         tk.Frame(parent, bg=theme.BORDER, height=1).grid(row=3, column=0, sticky="ew", pady=(theme.px(8), 0))
 
         # Voz / Texto (+ Mudo and Câmera from the audio panel), centered.
@@ -451,6 +487,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
 
     def _open_monitor(self):
         self._close_research()                      # one mode at a time
+        self._close_code()
+        self._close_smart()
         self._monitor_ref.update(on=True, fresh=True)
         self._appearance_area.grid_remove()
         self._memory_map_frame.grid_remove()
@@ -537,6 +575,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
 
     def _open_research(self):
         self._close_monitor()                       # one mode at a time
+        self._close_code()
+        self._close_smart()
         self._research_ref.update(on=True, fresh=True)
         self._appearance_area.grid_remove()
         self._memory_map_frame.grid_remove()
@@ -557,6 +597,129 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
         self._memory_map_frame.grid()
         theme.set_kind(self._research_button, "primary")
         self._chat_insert("\n  Pesquisa profunda fechada.\n", "info")
+
+    # ── Desenvolvimento ─────────────────────────────────────────────────────────────────
+
+    def _toggle_code(self):
+        (self._close_code if self._code_ref["on"] else self._open_code)()
+
+    def _open_code(self):
+        self._close_monitor()                       # one mode at a time
+        self._close_research()
+        self._close_smart()
+        self._code_ref.update(on=True, fresh=True)
+        self._appearance_area.grid_remove()
+        self._memory_map_frame.grid_remove()
+        self._code_view.reset()
+        self._code_view.grid(row=0, column=0, sticky="nsew", pady=(theme.px(8), 0))
+        theme.set_kind(self._code_button, "on")
+        self._chat_insert("\n  ⌨ Desenvolvimento: peça contas, planilhas, gráficos ou arquivos e eu escrevo um script; ele só "
+                          "roda depois que você clicar em Executar. Diga \"fechar desenvolvimento\" para voltar.\n", "info")
+
+    def _code_file_added(self, name: str):
+        """A file picked in the Desenvolvimento screen: the agent learns it, and in text mode the request starts
+        already written."""
+        self._code_ref["tools"].note_file(name)
+        if self._mode_ref[0] == "text":
+            self._input_var.set(f'Olha o arquivo "{name}" e ')
+            self._input_entry.focus_set()
+            self._input_entry.icursor(tk.END)
+
+    def _close_code(self):
+        if not self._code_ref["on"]:
+            return
+        self._code_ref["on"] = False
+        self._code_ref["tools"].stop()              # a pending script is refused, a running one killed
+        self._code_view.grid_remove()
+        self._appearance_area.grid()
+        self._memory_map_frame.grid()
+        theme.set_kind(self._code_button, "primary")
+        self._chat_insert("\n  Modo Desenvolvimento fechado.\n", "info")
+
+    # ── Smart PI ───────────────────────────────────────────────────────────────
+
+    def _toggle_smart(self):
+        (self._close_smart if self._smart_ref["on"] else self._open_smart)()
+
+    def _smart_folder(self) -> bool:
+        """The Smart PI's project, chosen (or created, with the dialog's Nova pasta) on first use; False if
+        the person gave up."""
+        return valid_folder(SETTINGS.get("smart.pasta")) is None or self._smart_switch(None)
+
+    def _smart_switch(self, path: str | None) -> bool:
+        """Another project for the Smart PI: path, or one chosen in a dialog (None). A folder the PI must not
+        use is refused with the reason. The conversation starts over in the new project."""
+        from tkinter import filedialog, messagebox
+
+        while True:
+            chosen = path or filedialog.askdirectory(parent=self.root, mustexist=False,
+                                                     title="Smart PI: escolha ou crie a pasta do projeto")
+            if not chosen:
+                return False
+            Path(chosen).mkdir(parents=True, exist_ok=True)
+            problem = valid_folder(chosen)
+            if problem is None:
+                break
+            messagebox.showwarning("Smart PI", f"Essa pasta não pode ser usada: {problem}.", parent=self.root)
+            if path:
+                return False
+        folder = str(Path(chosen).resolve())
+        recent = [folder] + [p for p in SETTINGS.get("smart.recentes") or [] if p != folder]
+        SETTINGS.set("smart.pasta", folder)
+        SETTINGS.set("smart.recentes", recent[:8])
+        SETTINGS.save()
+        self._smart_ref["fresh"] = True
+        return True
+
+    def _open_smart(self):
+        if not self._smart_folder():
+            self._chat_insert("\n  O Smart PI precisa de uma pasta para trabalhar: abra de novo e escolha uma.\n", "info")
+            return
+        self._close_monitor()                       # one mode at a time
+        self._close_research()
+        self._close_code()
+        self._smart_ref.update(on=True, fresh=True)
+        self._appearance_area.grid_remove()
+        self._memory_map_frame.grid_remove()
+        self._smart_view.reset()
+        self._smart_view.grid(row=0, column=0, sticky="nsew", pady=(theme.px(8), 0))
+        theme.set_kind(self._smart_button, "on")
+        self._chat_insert("\n  💡 Smart PI: peça algo com várias etapas e eu faço sozinho, com o plano na tela, só "
+                          "dentro da pasta escolhida. Diga \"fechar smart pi\" para voltar.\n", "info")
+
+    def _close_smart(self):
+        if not self._smart_ref["on"]:
+            return
+        self._smart_ref["on"] = False
+        self._smart_ref["tools"].stop()             # a pending script is refused, a running one killed
+        self._smart_view.grid_remove()
+        self._appearance_area.grid()
+        self._memory_map_frame.grid()
+        theme.set_kind(self._smart_button, "primary")
+        self._chat_insert("\n  Smart PI fechado.\n", "info")
+
+    def _bridge_submit(self, text: str, folder: str | None) -> str | None:
+        """A request from the terminal or VS Code (server thread): None when accepted, else why not."""
+        if self._agent_working:
+            return "O PI está trabalhando em outro pedido. Espere terminar ou pare com /parar."
+        if folder and (problem := valid_folder(folder)):
+            return f"Essa pasta não pode ser usada: {problem}."
+        self._emit("bridge_request", {"texto": text, "pasta": folder})
+        return None
+
+    def _bridge_request(self, data: dict) -> None:
+        folder = data.get("pasta")
+        if folder and Path(folder).resolve() != Path(SETTINGS.get("smart.pasta") or ".").resolve():
+            self._smart_switch(folder)
+            if self._smart_ref["on"]:
+                self._smart_view.reset()
+        if not self._smart_ref["on"]:
+            self._open_smart()
+        self._text_input.put(data["texto"])
+
+    def _work_view(self) -> "CodeView | SmartView":
+        """The screen of the mode that runs code right now (one mode at a time)."""
+        return self._smart_view if self._smart_ref["on"] else self._code_view
 
     # ── Right panel: chat ──────────────────────────────────────────────────────
 
@@ -592,6 +755,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
         self._chat.tag_configure("agent_text",  foreground=theme.TEXT)
         self._chat.tag_configure("ltm",         foreground=theme.MUTED, font=theme.FONT_SMALL)
         self._chat.tag_configure("info",        foreground=theme.MUTED, font=theme.FONT_SMALL)
+        markdown_view.setup(self._chat)
+        self._card_shown = False       # the Smart PI's reply is on screen as a card: its spoken part is not repeated
 
         # Text input (always visible, active only in text mode)
         self._text_frame = tk.Frame(parent, bg=theme.GLASS)
@@ -733,6 +898,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
             self._gpu_meter.update(0, "aguardando…")
 
     def _handle_event(self, etype: str, data):
+        if self._smart_ref["on"] or etype == "smart_open":
+            self._bridge.publish(etype, data)
         if etype == "status":
             s = (data or "").lower()
             if   "mudo" in s:
@@ -757,22 +924,34 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
 
         elif etype == "agent_start":
             self._agent_working = True
+            if self._smart_ref["on"]:
+                self._smart_view.busy(True)
             self._flush_agent_buf()
             self._chat_insert("PI\n", "agent_label")
             self._agent_buf = ""
+            self._card_shown = False
             self._sphere_state("speaking")
 
         elif etype == "agent_chunk":
             data = remove_emojis(data or "").strip()
             if data:
                 self._agent_buf += data + " "
-                self._chat_insert(data + " ", "agent_text")
+                if not self._card_shown:
+                    self._chat_insert(data + " ", "agent_text")
                 if self._mode_ref[0] == "text":        # no audio to follow: show it as it arrives
                     self._show_legend(data, hold_s=6.0)
+
+        elif etype == "smart_card":
+            self._card_shown = True
+            self._chat.config(state=tk.NORMAL)
+            markdown_view.insert(self._chat, data)
+            self._chat.see(tk.END)
+            self._chat.config(state=tk.DISABLED)
 
         elif etype == "agent_end":
             self._mark_use()
             self._agent_working = False
+            self._smart_view.busy(False)
             self._chat_insert("\n", "agent_text")
             self._agent_buf = ""
             self._sphere_state("idle")
@@ -802,6 +981,65 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
 
         elif etype == "research_close":
             self._close_research()
+
+        elif etype == "smart_open":
+            if not self._smart_ref["on"]:
+                self._open_smart()
+
+        elif etype == "smart_close":
+            self._close_smart()
+
+        elif etype == "smart_plan":
+            self._smart_view.plan(data)
+
+        elif etype == "smart_notice":
+            self._smart_view.notice(data)
+
+        elif etype == "smart_activity":
+            self._smart_view.activity(data)
+
+        elif etype == "bridge_request":
+            self._bridge_request(data)
+
+        elif etype == "code_open":
+            if not self._code_ref["on"]:
+                self._open_code()
+
+        elif etype == "code_close":
+            self._close_code()
+
+        elif etype == "code_proposal":
+            self._code_view.propose(data)
+
+        elif etype == "code_running":
+            self._work_view().running()
+
+        elif etype == "code_output":
+            self._work_view().output(data)
+
+        elif etype == "task_planning":
+            self._code_view.task_planning()
+
+        elif etype == "task_plan":
+            self._code_view.task_plan(data)
+
+        elif etype == "task_step":
+            self._code_view.task_step(data)
+
+        elif etype == "task_end":
+            self._code_view.task_end()
+
+        elif etype == "file_written":
+            self._work_view().file_written(data)
+
+        elif etype == "code_result":
+            self._work_view().result(data)
+
+        elif etype == "code_refused":
+            self._work_view().refused()
+
+        elif etype == "code_stopped":
+            self._work_view().stopped()
 
         elif etype == "research_progress":
             self._research_view.progress(data)
@@ -1065,6 +1303,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
                 connections=self._connections,
                 monitor_ref=self._monitor_ref,
                 research_ref=self._research_ref,
+                code_ref=self._code_ref,
+                smart_ref=self._smart_ref,
                 sleep_ref=self._sleep_ref,
                 wait_stores=self._wait_stores,
             )
@@ -1092,6 +1332,9 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
             self._tray.destroy()
         if self.root.state() != "withdrawn":       # asleep: saved when it went to the tray
             self._save_window()
+        self._code_ref["tools"].stop()
+        self._smart_ref["tools"].stop()
+        self._bridge.stop()
         self._services.stop_all()
         self._connections.stop_all()
         if self._sphere:
@@ -1133,6 +1376,8 @@ class AgentApp(ServicesPanelMixin, MemoryPanelMixin, KBPanelMixin,
             self._save_window()
         self._sleep_ref[0] = True
         self._close_monitor()             # the globe draws at 120 fps: nothing runs unseen
+        self._close_code()                # no script waits for an approval nobody can see
+        self._close_smart()
         if self._sphere:
             self._sphere.stop()
         self.root.withdraw()

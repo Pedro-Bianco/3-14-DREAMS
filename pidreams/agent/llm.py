@@ -82,11 +82,25 @@ def _foreign_script(text: str) -> bool:
 
 
 class LLMAgent:
-    def __init__(self, system_prompt: str | None = None, tools=None, dispatch=None):
+    _max_rounds, _compact, _review, _shape = 8, None, None, None
+
+    def __init__(self, system_prompt: str | None = None, tools=None, dispatch=None, think: bool = False,
+                 max_tokens: int | None = None, max_rounds: int = 8, compact=None, num_ctx: int | None = None,
+                 review=None, shape=None):
         """The tool list is resolved on every call, so turning a service or connection
         on/off in the panel applies to the next message without recreating the agent.
-        tools/dispatch: an agent with its own tools (the monitor); None = the app's tools."""
+        tools/dispatch: an agent with its own tools (the monitor); None = the app's tools.
+        think/max_tokens: the Desenvolvimento mode reasons before writing a script and needs room for it.
+        max_rounds/compact/num_ctx: the Smart PI works through longer tasks, summarizes the history instead
+        of dropping its start (compact(agent) replaces _trim_history) and needs a larger context.
+        review(reply) -> str | None: checks a final reply before it is said (the Smart PI: no file it did not
+        write); a message sends the model back to work, once per request. The reply is then not streamed.
+        shape(reply) -> str: what of the final reply is spoken (the Smart PI shows the rest on screen)."""
         self._tools, self._dispatch = tools, dispatch
+        self._think = think
+        self._max_rounds, self._compact, self._review, self._shape = max_rounds, compact, review, shape
+        extra = {k: v for k, v in (("num_predict", max_tokens), ("num_ctx", num_ctx)) if v}
+        self._options = {**CONFIG.ollama_options, **extra} if extra else None
         self._client = ollama.Client(host=CONFIG.ollama_host, timeout=CONFIG.ollama_timeout_s)
         self.history: list[dict] = [
             {"role": "system", "content": system_prompt or build_prompt(SETTINGS)}
@@ -125,7 +139,7 @@ class LLMAgent:
         )
 
     def _build_user_content(self, user_text: str, recall: list[str], kb: list[str],
-                            profile: list[str] | None = None) -> str:
+                            profile: list[str] | None = None, context: str = "") -> str:
         """ORDER matters and was measured: this model weighs proximity — instructions right
         next to the request scored 3 of 3, at the top of the block 1 of 3. Knowledge base and
         memory come first; the camera notice goes last, right against the request."""
@@ -146,6 +160,8 @@ class LLMAgent:
         camera = self._camera_hint()
         if camera:
             blocks.append(camera)
+        if context:
+            blocks.append(context)
         return "\n\n".join(blocks + [user_text])
 
     def _trim_history(self) -> None:
@@ -169,14 +185,20 @@ class LLMAgent:
             tail = tail[next_turn:]
         self.history = self.history[:1] + tail
 
-    async def _call_llm(self):
+    def _fit_history(self) -> None:
+        if self._compact:
+            self._compact(self)
+        else:
+            self._trim_history()
+
+    async def _call_llm(self, think: bool | None = None):
         return await asyncio.to_thread(
             self._client.chat,
             model=CONFIG.ollama_model,
             messages=self.history,
             tools=self._tool_schemas(),
-            options=CONFIG.ollama_options,
-            think=False,
+            options=self._options or CONFIG.ollama_options,
+            think=self._think if think is None else think,
             keep_alive=CONFIG.ollama_keep_alive,
         )
 
@@ -193,8 +215,9 @@ class LLMAgent:
         def read():
             try:
                 response = self._client.chat(model=CONFIG.ollama_model, messages=self.history,
-                                              tools=self._tool_schemas(), options=CONFIG.ollama_options,
-                                              think=False, keep_alive=CONFIG.ollama_keep_alive, stream=True)
+                                              tools=self._tool_schemas(),
+                                              options=self._options or CONFIG.ollama_options,
+                                              think=self._think, keep_alive=CONFIG.ollama_keep_alive, stream=True)
                 for chunk in ([response] if hasattr(response, "message") else response):
                     if stop.is_set():
                         break
@@ -222,9 +245,12 @@ class LLMAgent:
         recall: list[str] | None = None,
         kb: list[str] | None = None,
         profile: list[str] | None = None,
+        context: str = "",
     ) -> AsyncGenerator[str, None]:
+        """context: a block for this turn only, right before the request (the Desenvolvimento mode's files)."""
         self._refresh_date()
-        entry = {"role": "user", "content": self._build_user_content(user_text, recall or [], kb or [], profile)}
+        entry = {"role": "user", "content": self._build_user_content(user_text, recall or [], kb or [], profile,
+                                                                     context)}
         self.history.append(entry)
         try:
             async for sentence in self._answer():
@@ -238,17 +264,20 @@ class LLMAgent:
     async def _answer(self) -> AsyncGenerator[str, None]:
         rounds_done = 0
         retried_language = False
+        retried_empty = False
+        reviewed = False
         self.used_tool = False         # replies that used a tool are not cached
         while True:
             rounds_done += 1
-            if rounds_done > 8:
+            if rounds_done > self._max_rounds:
                 # Safety net: a model stuck repeating tool calls would leave the UI
                 # at "PROCESSANDO..." forever.
                 yield "Me perdi entre as ferramentas. Pode reformular?"
                 break
             visible = {s["function"]["name"] for s in self._tool_schemas()}
             content, calls, spoken = "", [], []
-            held = False               # code or another script showed up: decide at the end, speak nothing more
+            # Code, another script, or a reply to review or shape: decide at the end, speak nothing before.
+            held = self._review is not None or self._shape is not None
             said_up_to = 0             # content[:said_up_to] was already yielded
             try:
                 async for chunk in self._stream_llm():
@@ -293,7 +322,7 @@ class LLMAgent:
                 for sentence in tail:
                     yield sentence
                 self.history.append({"role": "assistant", "content": " ".join(spoken + tail)})
-                self._trim_history()
+                self._fit_history()
                 break
             if not calls and _foreign_script(reply) and not retried_language:
                 # Asked the same thing twice, the monitor's agent answered in Thai (app test,
@@ -313,6 +342,20 @@ class LLMAgent:
                 if calls:
                     log.info(f"[Call written as text: {said(repr(reply[:120]))}]")
                     reply = ""                 # it is code, not speech
+            if not calls and not reply and self._think and not retried_empty:
+                # With thinking on, qwen3:8b sometimes ends after the reasoning with neither a call nor a
+                # word (3 of 4 streamed tries of one request, 2026-11-16). Asked again WITH thinking it stayed
+                # empty half the time and took up to 2.5 min; without it, it acts at once.
+                log.warning("[Empty reply after thinking, retrying]")
+                retried_empty = True
+                self.history.append({"role": "system", "content": "Você pensou mas não respondeu. Agora aja: "
+                                     "chame a ferramenta ou responda em português."})
+                try:
+                    msg = (await self._call_llm(think=False)).message
+                finally:
+                    self.history.pop()
+                reply = (msg.content or "").strip()
+                calls = [(tc.function.name, tc.function.arguments) for tc in msg.tool_calls or []]
 
             assistant_entry: dict = {"role": "assistant", "content": reply}
             if calls:
@@ -321,10 +364,22 @@ class LLMAgent:
                 ]
             self.history.append(assistant_entry)
 
+            if not calls and self._review and not reviewed:
+                reviewed = True
+                objection = self._review(reply)
+                if objection:
+                    log.info(f"[Reply sent back: {said(objection)}]")
+                    self.history.append({"role": "system", "content": objection})
+                    continue
             if not calls:
-                for sentence in _split_sentences(reply):
+                if not reply.strip() and self._think and self.used_tool:
+                    # Thinking can use up the token budget after a few runs and leave no words (Desenvolvimento
+                    # mode, 2026-11-16): the result is on screen, the voice must not go silent.
+                    reply = "Pronto. O resultado está na tela."
+                    assistant_entry["content"] = reply
+                for sentence in _split_sentences(self._shape(reply) if self._shape else reply):
                     yield sentence
-                self._trim_history()
+                self._fit_history()
                 break
 
             self.used_tool = True

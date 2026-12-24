@@ -67,6 +67,8 @@ ICON = {
     "add": "", "delete": "", "refresh": "", "search": "",
     "globe": "",
     "name": "",   # contact (called by name)
+    "code": "", "play": "", "stop": "",   # Desenvolvimento mode (Segoe MDL2 Assets)
+    "smart": "\ue82f",                                         # Smart PI (Lightbulb)
 }
 
 # Assistant state → (dot color). The text comes from the agent, already in Portuguese.

@@ -48,6 +48,8 @@
 - **[Memory map](#memory-map)**: under the assistant, everything it stored shows as a graph grouped
   by topic (family, work, hobbies...), together with the documents; what it used in the last answer
   is highlighted, so you can see why it answered that way.
+- **[Development mode](#development-mode)**: PI writes Python scripts for calculations, spreadsheets and charts;
+  each script shows on screen and only runs after you click Executar.
 - **[Deep research](#deep-research)**: clears up the topic with multiple-choice questions,
   researches it on Wikipedia and in the news, reads the sources and writes a report with
   citations, stored in the document base.
@@ -196,6 +198,24 @@ stops it. Free sources only, no account; very narrow topics may yield fewer sour
 </table>
 
 <sub>A real research on "baterias de sódio" (sodium batteries), run by PI itself; the app is in Portuguese.</sub>
+
+## Development mode
+
+The **Desenvolvimento** button (or "modo de desenvolvimento" by voice) opens a mode where PI answers by writing a Python
+script: calculations, dates, conversions, spreadsheets (`.xlsx`, `.csv`), charts (`.png`) and text
+files. The model reasons before writing (10–30 seconds per request) and you stay in control: the
+script shows on screen and **only runs after you click Executar** (or Recusar); **Parar** stops a
+running script at once and makes PI give up retrying. The output shows live, a program that asks
+for input (a calculator, a menu) gets what you type in the box under it, **Rodar de novo** runs the
+last program again and **Ver código** shows what ran (with **Copiar**). It runs in a separate process **with no
+internet and no other programs**, limited to 60 s and 2 GB, writes only to the **work folder**
+(`%LOCALAPPDATA%\PIDreams\trabalho`) and reads only that and the folders you allowed for the Files
+connection; **Adicionar arquivo** copies one of your files into the work folder for PI to use (the
+original stays where it was). Requests with several parts become a **task in steps**: PI shows a plan of 2 to 6 steps and does one
+at a time, checking each before the next, and stops at a step that fails. Programs that need the internet
+or an API are **written, not run**: PI writes the project files (code, `requirements.txt`, `.env.exemplo`,
+a README), each one approved by you, and explains how to run them. These guards stop the model's mistakes, not code written to defeat them, which is why
+approval is always yours. Available libraries: numpy, pandas, openpyxl, matplotlib and Pillow.
 
 ## Privacy
 

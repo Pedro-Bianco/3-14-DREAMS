@@ -193,10 +193,11 @@ def open_app(target: str) -> str:
         return f"Erro ao abrir '{target}': {e}. Nada foi aberto."
 
 
-def web_search(query: str) -> str:
+def web_search(query: str, links: bool = False) -> str:
     """Opens the search in the user's browser and answers from sources that allow programs: the
     Wikipedia API and the outlets' news feeds. Search engines' result pages are not read (no free
-    API allows it)."""
+    API allows it). links: each source's address too (the Smart PI shows them on screen; the voice
+    chat would read them aloud)."""
     from pidreams.monitor import sources as monitor_sources
     from pidreams.research import sources as research_sources
 
@@ -204,12 +205,13 @@ def web_search(query: str) -> str:
     webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}")
     parts = []
     try:
-        parts += [f"• Wikipédia — {h['title']}\n  {h['text'][:500]}"
+        parts += [f"• Wikipédia — {h['title']}" + (f" — {h['url']}" if links else "") + f"\n  {h['text'][:500]}"
                   for h in research_sources.wiki_search(query, "pt", limit=2) if h.get("text")]
     except Exception:
         pass
     try:
-        parts += [f"• {n['source']} ({n['date']}) — {n['title']}" for n in monitor_sources.news_about(query, limit=5, gdelt=False)]
+        parts += [f"• {n['source']} ({n['date']}) — {n['title']}" + (f" — {n['link']}" if links and n.get("link") else "")
+                  for n in monitor_sources.news_about(query, limit=5, gdelt=False)]
     except Exception:
         pass
     if parts:
@@ -219,7 +221,8 @@ def web_search(query: str) -> str:
     # cafés nearby, the model said the search found nothing while Google listed them, 2026-11-09).
     return (f"Abri a busca '{query}' no navegador do usuário: os resultados estão na tela dele. Eu não leio a "
             "página do Google; a Wikipédia e as notícias não têm nada sobre isso. Diga que a busca está aberta "
-            "no navegador — não diga que não encontrou resultados.")
+            "no navegador — não diga que não encontrou resultados."
+            + (f" Link da busca: https://www.google.com/search?q={urllib.parse.quote_plus(query)}" if links else ""))
 
 
 # Words the search must not carry: seen on 2026-11-09, the model filled "cafés próximos" with the form of

@@ -19,6 +19,9 @@ datas = [
     (str(ROOT / "pidreams" / "assets" / "voices"), "pidreams/assets/voices"),   # default voice state
     (str(ROOT / "pidreams" / "assets" / "pidreams.ico"), "pidreams/assets"),   # tray icon
     (str(ROOT / "pidreams" / "assets" / "sounds"), "pidreams/assets/sounds"),   # startup sound
+    # Smart PI connections: the `pi` terminal command and the VS Code panel (packed into a .vsix on install)
+    (str(ROOT / "pidreams" / "smart" / "integrations" / "pi.*"), "pidreams/smart/integrations"),
+    (str(ROOT / "pidreams" / "smart" / "integrations" / "vscode"), "pidreams/smart/integrations/vscode"),
 ]
 datas += collect_data_files("faster_whisper")          # voice filter model (Silero)
 datas += collect_data_files("pocket_tts")             # default voice: model configs (weights downloaded at install)
@@ -41,6 +44,9 @@ hiddenimports += collect_submodules("tiktoken_ext")
 hiddenimports += collect_submodules("scipy._external.array_api_compat")
 hiddenimports += collect_submodules("kokoro_onnx") + collect_submodules("phonemizer")   # imported lazily
 hiddenimports += ["sounddevice", "PIL.ImageTk", "miniaudio", "sgp4.api", "sgp4.omm"]
+# Libraries for the scripts of the Desenvolvimento mode (pidreams/code): never imported by the app itself, so
+# named here; PyInstaller's own hooks bring their data (matplotlib's fonts and styles).
+hiddenimports += ["pandas", "openpyxl", "matplotlib", "matplotlib.pyplot", "matplotlib.backends.backend_agg"]
 # Speech recognition on Intel GPUs (OpenVINO, stt/openvino_whisper.py). Only what it runs is kept (see
 # _OPENVINO_UNUSED): the full wheels are ~250 MB, mostly the NPU compiler and model-format readers.
 binaries += collect_dynamic_libs("openvino") + collect_dynamic_libs("openvino_genai")
@@ -60,7 +66,7 @@ a = Analysis(
     # PyTorch is needed by the default voice (pocket-tts). starlette and uvicorn stay: the MCP library
     # imports them on start (leaving them out made v0.9.0 and v0.9.1 fail to open).
     # openvino_telemetry: OpenVINO's usage statistics, not needed to run (checked on 2026-11-09).
-    excludes=["matplotlib", "IPython", "jupyter", "pytest", "tensorflow", "torchvision", "torchaudio", "fastapi",
+    excludes=["IPython", "jupyter", "pytest", "tensorflow", "torchvision", "torchaudio", "fastapi",
               "openvino_telemetry", "openvino.tools", "openvino.frontend.tensorflow", "openvino.frontend.pytorch",
               "openvino.frontend.onnx", "openvino.frontend.paddle", "openvino.frontend.jax"],
     noarchive=False,

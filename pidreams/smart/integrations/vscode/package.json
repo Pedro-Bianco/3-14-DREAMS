@@ -1,0 +1,51 @@
+{
+  "name": "smart-pi",
+  "displayName": "Smart PI",
+  "description": "Copiloto local no VS Code: peça ao Smart PI, do PI dreams, e acompanhe o plano, os arquivos e a resposta ao vivo. 100% no seu PC.",
+  "version": "0.2.1",
+  "publisher": "pidreams",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["AI", "Chat", "Programming Languages"],
+  "keywords": ["pi dreams", "copiloto", "ia local", "ollama", "assistente"],
+  "icon": "media/logo.png",
+  "galleryBanner": { "color": "#020b16", "theme": "dark" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "smartPi", "title": "Smart PI", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "smartPi": [
+        { "type": "webview", "id": "smartPi.panel", "name": "Missão" }
+      ]
+    },
+    "commands": [
+      { "command": "smartPi.ask", "title": "Smart PI: Fazer um pedido" },
+      { "command": "smartPi.askSelection", "title": "Smart PI: Pedir sobre a seleção" },
+      { "command": "smartPi.stop", "title": "Smart PI: Parar" },
+      { "command": "smartPi.undo", "title": "Smart PI: Desfazer o último pedido" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "smartPi.askSelection", "when": "editorHasSelection", "group": "navigation@90" }
+      ]
+    },
+    "keybindings": [
+      { "command": "smartPi.ask", "key": "ctrl+alt+p" }
+    ],
+    "configuration": {
+      "title": "Smart PI",
+      "properties": {
+        "smartPi.abrirArquivosMudados": {
+          "type": "boolean",
+          "default": true,
+          "description": "Abrir no editor cada arquivo que o Smart PI cria ou edita, para acompanhar."
+        }
+      }
+    }
+  }
+}

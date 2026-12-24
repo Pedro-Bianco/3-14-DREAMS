@@ -6,6 +6,36 @@ notas completas na [página de releases](https://github.com/Pedro-Bianco/3-14-DR
 
 ## [Não lançado]
 
+## [1.4.0] - 2026-12-24
+
+### Adicionado
+
+- Smart PI (botão no cabeçalho ou "abre o smart pi"): um copiloto local de várias etapas para uma pasta
+  de projeto que você escolhe no primeiro uso. Ele planeja, lê, edita trechos exatos, roda Python e
+  confere o resultado sozinho, sem pedir aprovação a cada passo, e só dentro daquela pasta.
+- A aba do Smart PI vira uma central de missão: plano, atividade ao vivo (com gráficos e imagens que
+  ele gera), árvore de arquivos com o que mudou marcado e o tempo de trabalho. Trocar projeto lembra
+  as pastas recentes.
+- Ponto de restauração antes de cada pedido: "Desfazer pedido" volta os arquivos como estavam.
+- Respostas como num chat de IA: o PI fala uma frase curta e mostra os detalhes na tela, com títulos,
+  listas, tabelas e links clicáveis.
+- Conectar: painel do Smart PI no VS Code (conversa, plano, atividade e os arquivos mudados abrindo no
+  editor) e o comando `pi` no terminal. Os dois falam só com o PI aberto neste PC, com uma senha que
+  muda a cada abertura, e recusam páginas da web.
+- Modo Desenvolvimento (botão no cabeçalho ou "modo de desenvolvimento"): o PI escreve scripts Python para contas, planilhas,
+  gráficos e arquivos. Cada script aparece na tela e só roda depois de você clicar em Executar; Parar
+  interrompe na hora. Roda num processo à parte, sem internet, sem abrir programas e só na pasta de
+  trabalho (Dados → trabalho), com limite de tempo e de memória. A saída aparece ao vivo, programas que
+  pedem dados recebem o que você digita na tela, e dá para rodar de novo e ver o último código.
+- No modo Desenvolvimento, pedidos com várias partes viram uma tarefa em etapas (plano na tela, um passo
+  por vez, conferido antes do próximo), e programas que usam internet ou APIs são escritos como projeto
+  (código, requirements.txt, .env.exemplo, LEIA-ME), cada arquivo com a sua aprovação, sem executar.
+
+### Corrigido
+
+- O status no meio do cabeçalho não cobre mais os botões em janelas mais estreitas.
+- Resposta que cita um arquivo que o PI não chegou a criar volta para ele terminar o trabalho.
+
 ## [1.3.0] - 2026-11-11
 
 ### Adicionado
@@ -127,7 +157,8 @@ notas completas na [página de releases](https://github.com/Pedro-Bianco/3-14-DR
 - Revisão de licenças e termos de uso: câmera com o Qwen3-VL 2B (Apache-2.0), rádios pelo DNS do
   Radio Browser e licenças documentadas em `THIRD_PARTY_NOTICES.md`.
 
-[Não lançado]: https://github.com/Pedro-Bianco/3-14-DREAMS/compare/v1.3.0...HEAD
+[Não lançado]: https://github.com/Pedro-Bianco/3-14-DREAMS/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.3.0
 [1.2.1]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.2.1
 [1.2.0]: https://github.com/Pedro-Bianco/3-14-DREAMS/releases/tag/v1.2.0

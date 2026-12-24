@@ -51,6 +51,16 @@ def cache_dir(kind: str) -> Path:
     return user_data_dir() / "cache" / kind
 
 
+def workspace_dir() -> Path:
+    """Where the Desenvolvimento mode's scripts read and write (the person sees and opens it)."""
+    return user_data_dir() / "trabalho"
+
+
+def smart_dir() -> Path:
+    """The Smart PI's instructions file (PI.md) and skills; its work folder is the person's choice."""
+    return user_data_dir() / "smart"
+
+
 def plugin_data_dir(plugin_id: str) -> Path:
     return user_data_dir() / "plugins" / plugin_id
 

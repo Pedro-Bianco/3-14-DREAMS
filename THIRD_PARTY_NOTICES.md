@@ -41,6 +41,8 @@ compatível com a GPL-3.0.
 | [sgp4](https://github.com/brandon-rhodes/python-sgp4) | Posição dos satélites (Monitoramento) | MIT |
 | [PyOpenGL](https://github.com/mcfletch/pyopengl) | Globo do Monitoramento desenhado pela placa de vídeo | BSD-3-Clause |
 | [miniaudio](https://github.com/irmen/pyminiaudio) | Rádios MP3 (Monitoramento) | MIT |
+| [pandas](https://github.com/pandas-dev/pandas), [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl) (+ et-xmlfile) | Planilhas nos scripts do modo Desenvolvimento | BSD-3-Clause, MIT |
+| [Matplotlib](https://github.com/matplotlib/matplotlib) (+ contourpy, cycler, fonttools, kiwisolver, pyparsing) | Gráficos nos scripts do modo Desenvolvimento | Licença da Matplotlib (baseada na PSF, permissiva), BSD-3-Clause, MIT |
 | Python 3.12 (embutido pelo PyInstaller) | Runtime | PSF License |
 
 ## Distribuídos junto, mas não código

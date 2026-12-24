@@ -55,6 +55,8 @@ DEFAULTS: dict[str, Any] = {
     "privacy": {"log_speech": False},
     # Speech recognition: "auto" (turbo on an Intel GPU when downloaded, else small), "small", "turbo".
     "stt": {"engine": "auto"},
+    # Smart PI: its folder (chosen on first use; empty = not chosen yet) and the permission level inside it.
+    "smart": {"pasta": "", "nivel": "pasta", "recentes": []},
     # Routines ("protocolos"): pidreams/routines.py; starts with generic examples.
     "routines": copy.deepcopy(routines.EXAMPLES),
 }
@@ -70,7 +72,7 @@ _RANGES = {
 _LENGTHS = {"assistant_name": (1, 40), "treatment": (0, 40)}
 # Fields that take one of a fixed set of values.
 _CHOICES = {"voice.effect": {"", "leve", "medio", "forte"}, "stt.engine": {"auto", "small", "turbo"},
-            "theme": {"neon", "vidro"}}
+            "theme": {"neon", "vidro"}, "smart.nivel": {"leitura", "pasta", "tudo"}}
 # Fields whose default is None but that accept text.
 _TEXT_OR_NULL = {"audio.input_device", "audio.output_device", "llm.model"}
 # Free-form dictionaries (keys defined by the user or by plugins).

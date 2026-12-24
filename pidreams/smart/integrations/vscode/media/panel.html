@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src {{csp}} 'unsafe-inline'; script-src 'nonce-{{nonce}}';">
+<style>
+  :root { --accent: #22d3ee; --accent2: #a78bfa; --ok: #34d399; --bad: #f87171; --warn: #fbbf24;
+          --muted: var(--vscode-descriptionForeground); --line: var(--vscode-panel-border); }
+  html, body { height: 100%; }
+  [hidden] { display: none !important; }
+  body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground);
+         margin: 0; padding: 0; display: flex; flex-direction: column; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex: none; }
+  header h1 { font-size: 12px; letter-spacing: .12em; margin: 0; color: var(--accent); font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vscode-disabledForeground); flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { to { background: var(--accent2); transform: scale(1.35); } }
+  .pi { width: 18px; height: 18px; flex: none; }
+  .pi.big { width: 56px; height: 56px; }
+  #status { color: var(--muted); font-size: 11px; margin-left: auto; }
+  .icon { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 4px;
+          border-radius: 4px; }
+  .icon:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+
+  #chat { flex: 1; overflow-y: auto; padding: 4px 12px 12px; }
+
+  /* empty state, centred like a fresh chat */
+  #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           text-align: center; gap: 10px; color: var(--muted); }
+  #empty .logo { font-size: 20px; color: var(--accent); letter-spacing: .1em; font-weight: 600; }
+  #empty p { margin: 0; max-width: 300px; line-height: 1.5; font-size: 12px; }
+  .ideas { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 320px; margin-top: 6px; }
+  .ideas button { text-align: left; background: var(--vscode-editorWidget-background); color: var(--vscode-foreground);
+                  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer;
+                  font: inherit; font-size: 12px; }
+  .ideas button:hover { border-color: var(--accent); }
+
+  /* conversation */
+  .you { margin: 14px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+         background: var(--vscode-input-background); white-space: pre-wrap; word-break: break-word; }
+  .turn { margin-bottom: 6px; }
+  .steps { font-size: 12px; color: var(--muted); }
+  .steps > div { padding: 2px 0 2px 14px; position: relative; word-break: break-word; }
+  .steps > div::before { content: "●"; position: absolute; left: 0; font-size: 8px; top: 5px; color: var(--muted); }
+  .steps .good::before { color: var(--ok); } .steps .err::before { color: var(--bad); }
+  .steps .warn::before { color: var(--warn); }
+  .steps .out { font-family: var(--vscode-editor-font-family); white-space: pre-wrap; font-size: 11px;
+                border-left: 2px solid var(--line); margin-left: 14px; padding-left: 8px; }
+  .steps .out::before { content: none; }
+  .err { color: var(--bad); } .warn { color: var(--warn); }
+  .file { color: var(--vscode-textLink-foreground); cursor: pointer; }
+  .file:hover { text-decoration: underline; }
+
+  .plan { margin: 6px 0; padding: 6px 10px; border-left: 2px solid var(--accent); font-size: 12px; }
+  .plan div { padding: 1px 0; }
+  .feito { color: var(--ok); text-decoration: line-through; opacity: .8; }
+  .andamento { color: var(--accent); font-weight: 600; }
+  .pendente { color: var(--muted); } .falhou { color: var(--bad); }
+
+  .answer { margin-top: 6px; line-height: 1.5; word-break: break-word; }
+  .answer h3 { margin: 10px 0 4px; font-size: 13px; color: var(--accent); }
+  .answer table { border-collapse: collapse; margin: 6px 0; display: block; overflow-x: auto; }
+  .answer td, .answer th { border: 1px solid var(--line); padding: 3px 6px; }
+  .answer code { font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background);
+                 padding: 0 3px; border-radius: 3px; }
+  .answer pre { background: var(--vscode-textCodeBlock-background); padding: 6px 8px; border-radius: 6px; overflow-x: auto; }
+  .answer pre code { padding: 0; background: none; }
+  .answer a { color: var(--vscode-textLink-foreground); cursor: pointer; }
+  .answer .gap { height: 6px; }
+  .thinking { color: var(--muted); font-size: 12px; font-style: italic; }
+
+  /* composer pinned at the bottom: one rounded box with the buttons inside */
+  form { flex: none; padding: 8px 12px 12px; }
+  .box { border: 1px solid var(--line); border-radius: 10px; background: var(--vscode-input-background); }
+  .box:focus-within { border-color: var(--accent); }
+  textarea { display: block; width: 100%; box-sizing: border-box; resize: none; border: none; outline: none;
+             background: transparent; color: var(--vscode-input-foreground); font: inherit; padding: 10px 10px 4px;
+             min-height: 40px; max-height: 200px; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 4px 6px 6px 10px; }
+  .chip { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px;
+          max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .send { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: none; cursor: pointer;
+          background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-size: 14px; }
+  .send:disabled { opacity: .4; cursor: default; }
+  .send.stop { background: var(--bad); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <span id="dot" class="dot"></span><svg class="pi" viewBox="0 0 24 24" fill="#020b16" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10.2"/><path d="M7 8.5h10M10 8.5c0 3.5-.6 6-2 7.5M14 8.5v5.5c0 1.4.6 2 1.8 2" fill="none"/></svg><h1>SMART PI</h1><span id="status">desconectado</span>
+  <button class="icon" id="undo" type="button" title="Desfazer o último pedido (volta os arquivos como estavam)">↺</button>
+</header>
+
+<main id="chat">
+  <div id="empty">
+    <svg class="pi big" viewBox="0 0 24 24" fill="#020b16" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10.2"/><path d="M7 8.5h10M10 8.5c0 3.5-.6 6-2 7.5M14 8.5v5.5c0 1.4.6 2 1.8 2" fill="none"/></svg><div class="logo">SMART PI</div>
+    <p>Peça algo para este projeto: o PI planeja, escreve, roda e confere sozinho. Cada arquivo que ele mexe abre no
+      editor. Tudo roda no seu PC.</p>
+    <div class="ideas">
+      <button type="button">Explica o que este projeto faz</button>
+      <button type="button">Acha bugs no código e corrige</button>
+      <button type="button">Escreve testes para o arquivo aberto</button>
+    </div>
+  </div>
+</main>
+
+<form id="form">
+  <div class="box">
+    <textarea id="text" rows="1" placeholder="Pergunte ou peça algo (Enter envia, Shift+Enter quebra a linha)"></textarea>
+    <div class="bar">
+      <span class="chip" id="project" title="Pasta onde o PI vai trabalhar">sem pasta aberta</span>
+      <button class="send" id="send" type="submit" title="Enviar">↑</button>
+    </div>
+  </div>
+</form>
+
+<script nonce="{{nonce}}">
+  const vscode = acquireVsCodeApi();
+  const $ = (id) => document.getElementById(id);
+  const planMarks = { pendente: "○", andamento: "◉", feito: "✓", falhou: "✕" };
+  let busy = false, connected = false, spoken = [], hadCard = false, turn = null;
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function inline(s) {
+    return esc(s)
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a data-url="$2">$1</a>')
+      .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a data-url="$2">$2</a>');
+  }
+
+  function markdown(md) {
+    const lines = md.split("\n"), out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.trim().startsWith("```")) {
+        const code = [];
+        while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(esc(lines[i]));
+        out.push(`<pre><code>${code.join("\n")}</code></pre>`);
+      } else if (/^\s*\|/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
+        const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+        let html = "<table><tr>" + cells(line).map((c) => `<th>${c}</th>`).join("") + "</tr>";
+        i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) {
+          html += "<tr>" + cells(lines[i]).map((c) => `<td>${c}</td>`).join("") + "</tr>";
+          i++;
+        }
+        i--;
+        out.push(html + "</table>");
+      } else if (/^#{1,6}\s/.test(line)) {
+        out.push(`<h3>${inline(line.replace(/^#+\s*/, ""))}</h3>`);
+      } else if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
+        const m = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)$/);
+        out.push(`<div>${/\d/.test(m[1]) ? esc(m[1]) : "•"} ${inline(m[2])}</div>`);
+      } else if (line.trim()) {
+        out.push(`<div>${inline(line)}</div>`);
+      } else {
+        out.push('<div class="gap"></div>');
+      }
+    }
+    return out.join("");
+  }
+
+  function scrollDown() { const c = $("chat"); c.scrollTop = c.scrollHeight; }
+
+  function newTurn(text) {
+    $("empty").hidden = true;
+    if (text) {
+      const you = document.createElement("div");
+      you.className = "you";
+      you.textContent = text;
+      $("chat").appendChild(you);
+    }
+    turn = document.createElement("div");
+    turn.className = "turn";
+    turn.innerHTML = '<div class="plan" hidden></div><div class="steps"></div><div class="answer"></div>';
+    $("chat").appendChild(turn);
+    scrollDown();
+    return turn;
+  }
+  const part = (cls) => (turn || newTurn()).querySelector("." + cls);
+
+  function step(html, cls = "") {
+    const div = document.createElement("div");
+    div.className = cls;
+    div.innerHTML = html;
+    part("steps").appendChild(div);
+    scrollDown();
+  }
+  const fileLink = (name) => `<span class="file" data-file="${esc(name)}">${esc(name)}</span>`;
+
+  function setBusy(value) {
+    busy = value;
+    $("dot").className = "dot " + (value ? "busy" : connected ? "on" : "");
+    $("status").textContent = !connected ? "PI dreams fechado" : value ? "trabalhando…" : "pronto";
+    $("send").className = "send" + (value ? " stop" : "");
+    $("send").textContent = value ? "■" : "↑";
+    $("send").title = value ? "Parar" : "Enviar";
+    if (value && !part("answer").innerHTML) part("answer").innerHTML = '<div class="thinking">Pensando…</div>';
+  }
+
+  window.addEventListener("message", ({ data: m }) => {
+    if (m.type === "connection") { connected = m.connected; setBusy(busy); return; }
+    if (m.type === "project") { $("project").textContent = m.name ? "📁 " + m.name : "sem pasta aberta"; return; }
+    if (m.type === "error") { (turn || newTurn()); step(esc(m.text), "err"); return; }
+    if (m.type !== "event") return;
+    const { kind, data } = m;
+    if (kind === "user") newTurn(String(data));
+    else if (kind === "agent_start") { spoken = []; hadCard = false; setBusy(true); }
+    else if (kind === "agent_end") {
+      setBusy(false);
+      if (!hadCard) part("answer").innerHTML = spoken.length ? markdown(spoken.join(" ")) : "";
+      scrollDown();
+    }
+    else if (kind === "agent_chunk") spoken.push(data);
+    else if (kind === "smart_card") { hadCard = true; part("answer").innerHTML = markdown(data); scrollDown(); }
+    else if (kind === "smart_plan") {
+      const plan = part("plan");
+      plan.hidden = false;
+      plan.innerHTML = data.map((s) => `<div class="${s.estado}">${planMarks[s.estado] || "○"} ${esc(s.texto)}</div>`).join("");
+    }
+    else if (kind === "smart_activity") {
+      const cls = data.tipo === "erro" ? "err" : ["aviso", "desfeito"].includes(data.tipo) ? "warn" : "";
+      const text = data.arquivo ? esc(data.texto).replace(esc(data.arquivo), fileLink(data.arquivo)) : esc(data.texto);
+      const label = { pesquisa: "Pesquisou ", leitura: "Leu ", lista: "Olhou ", ferramenta: "Usou ",
+                      script: "", restauracao: "" }[data.tipo] || "";
+      step(label + text, cls);
+    }
+    else if (kind === "file_written") {
+      step(data.editado ? `Editou ${fileLink(data.nome)} <span class="good">+${data.mais}</span> <span class="err">−${data.menos}</span>`
+                        : `Criou ${fileLink(data.nome)} (${data.linhas} linhas)`, "good");
+    }
+    else if (kind === "code_output") {
+      const lines = String(data).split("\n").filter((l) => l.trim()).slice(-3);
+      if (lines.length) { const d = document.createElement("div"); d.className = "out"; d.textContent = lines.join("\n"); part("steps").appendChild(d); }
+    }
+    else if (kind === "code_result") {
+      step(data.ok ? `Script terminou em ${Number(data.segundos).toFixed(1)} s` : "O script deu erro", data.ok ? "good" : "err");
+      (data.arquivos || []).forEach((f) => step(`Mudou ${fileLink(f)}`, "good"));
+    }
+    else if (kind === "smart_notice") step(esc(data), "warn");
+  });
+
+  function ask(text) {
+    if (!text.trim()) return;
+    vscode.postMessage({ type: "ask", text: text.trim() });
+  }
+
+  document.addEventListener("click", (e) => {
+    const file = e.target.closest("[data-file]");
+    if (file) vscode.postMessage({ type: "openFile", name: file.dataset.file });
+    const link = e.target.closest("[data-url]");
+    if (link) vscode.postMessage({ type: "openUrl", url: link.dataset.url });
+    const idea = e.target.closest(".ideas button");
+    if (idea) ask(idea.textContent);
+  });
+  $("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (busy) { vscode.postMessage({ type: "stop" }); return; }
+    ask($("text").value);
+    $("text").value = "";
+    grow();
+  });
+  function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+  $("text").addEventListener("input", grow);
+  $("text").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("form").requestSubmit(); }
+  });
+  $("undo").addEventListener("click", () => vscode.postMessage({ type: "undo" }));
+</script>
+</body>
+</html>

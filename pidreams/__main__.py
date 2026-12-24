@@ -12,6 +12,13 @@ if "--mcp" in sys.argv:
     servers[sys.argv[sys.argv.index("--mcp") + 1]].run("stdio")
     sys.exit(0)
 
+# `--run-code <job.json>`: one script approved in the Desenvolvimento mode, in its own process
+# (pidreams/code/sandbox.py); nothing else of the app loads.
+if "--run-code" in sys.argv:
+    from pidreams.code import sandbox
+
+    sys.exit(sandbox.run(sys.argv[sys.argv.index("--run-code") + 1]))
+
 from pidreams.core import logging_setup, migrate_legacy, paths  # noqa: E402
 
 log = logging_setup.setup()

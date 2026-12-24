@@ -52,6 +52,8 @@
 - **[Pesquisa profunda](#pesquisa-profunda)**: tira dúvidas sobre o tema com perguntas de
   múltipla escolha, pesquisa na Wikipédia e nas notícias, lê as fontes e escreve um relatório com
   citações, que fica guardado na Base.
+- **[Modo Desenvolvimento](#modo-desenvolvimento)**: o PI escreve scripts Python para contas, planilhas e gráficos;
+  cada script aparece na tela e só roda depois que você clicar em Executar.
 - **Abertura animada**: enquanto carrega, o centro da janela mostra anéis em estilo HUD e um anel de
   progresso que segue as etapas reais (memória, reconhecimento de voz, voz, modelo de conversa,
   microfone), com um som de abertura original — sintetizado pelo próprio projeto, sem trechos de
@@ -250,6 +252,32 @@ dizia sobre custo?") e ele responde citando-o. Toda fonte listada foi de fato li
 não bastam, ele diz isso em vez de completar por conta própria. Sem conta: só fontes gratuitas, então
 temas bem específicos podem render menos fontes.
 
+## Modo Desenvolvimento
+
+O botão **Desenvolvimento** (ou "modo de desenvolvimento", por voz) abre um modo em que o PI resolve pedidos escrevendo um
+script Python: contas ("quanto rende 500 reais por mês a 1% em 3 anos?"), datas, conversões,
+planilhas (`.xlsx`, `.csv`), gráficos (`.png`) e arquivos de texto. Nesse modo o modelo pensa antes de
+escrever (cada pedido leva de 10 a 30 segundos), e você continua no controle:
+
+- **o script aparece na tela e só roda depois que você clicar em Executar** (ou Recusar);
+- **Parar** interrompe na hora um script rodando e faz o PI desistir de tentar de novo;
+- a saída aparece ao vivo, e um programa que pede dados (uma calculadora, um menu) recebe o que você
+  digita na caixa embaixo dela; **Rodar de novo** usa o último programa de novo, e **Ver código**
+  mostra o que rodou (com **Copiar**);
+- roda num processo à parte, **sem internet, sem abrir programas** e com limite de 60 s e 2 GB;
+- grava só na **pasta de trabalho** (`%LOCALAPPDATA%\PIDreams\trabalho`, botão "Abrir pasta") e lê só ela e as pastas que você liberou para a conexão Arquivos. Para o PI usar um
+  arquivo seu, clique em **Adicionar arquivo**: ele copia para a pasta de trabalho, e o original fica
+  onde estava.
+
+Pedidos com várias partes ("organiza esses CSVs numa planilha com um gráfico por mês", "cria um agente de
+IA com o Gemini") viram uma **tarefa em etapas**: o PI mostra um plano de 2 a 6 passos e faz um de cada vez,
+conferindo cada um antes do próximo; se um passo falha, a tarefa para ali. Programas que precisam de
+internet ou de APIs são **escritos, não executados**: o PI grava os arquivos do projeto (código,
+`requirements.txt`, `.env.exemplo`, LEIA-ME), cada um com a sua aprovação, e explica como rodar.
+
+Essas travas protegem contra erros do modelo, não contra código feito para enganá-las: por isso a
+aprovação é sempre sua. Bibliotecas disponíveis: numpy, pandas, openpyxl, matplotlib e Pillow.
+
 ## Bandeja e palmas
 
 Em **Configurações → Bandeja**, o PI pode dormir ao lado do relógio em vez de fechar:
@@ -291,6 +319,7 @@ Em **Configurações → Bandeja**, o PI pode dormir ao lado do relógio em vez 
 | "O que o contrato diz sobre multa?" | Responde pela Base, dizendo o arquivo e a página |
 | "Pesquisa a fundo sobre baterias de sódio" | Abre a Pesquisa profunda e escreve o relatório |
 | "Abre o monitoramento" | Troca a aparência pelo globo com satélites, terremotos e rádios |
+| "Modo de desenvolvimento" e depois "faz uma planilha de gastos com um gráfico por mês" | Mostra o script; ao clicar em Executar, cria a planilha e o gráfico |
 | "Me lembra de pagar a conta na sexta" | Cria o lembrete e avisa no dia |
 | "Me lembra de tirar o bolo daqui a 40 minutos" | Avisa na hora, mesmo com o PI dormindo na bandeja |
 | "Modo trabalho" | Roda a rotina "trabalho" e diz o que fez |

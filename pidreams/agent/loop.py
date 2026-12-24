@@ -18,6 +18,8 @@ from pidreams.core.logging_setup import said
 from pidreams.core.settings import SETTINGS
 from pidreams.memory.kb_store import label
 from pidreams.monitor import agent as monitor_agent
+from pidreams.code import agent as code_agent
+from pidreams.smart import agent as smart_agent
 from pidreams.research import agent as research_agent
 from pidreams.memory.ltm_gate import has_personal_fact
 from pidreams.memory.worker import mark_free, mark_busy
@@ -160,6 +162,8 @@ async def run_agent(
     connections=None,
     monitor_ref: dict | None = None,
     research_ref: dict | None = None,
+    code_ref: dict | None = None,
+    smart_ref: dict | None = None,
     sleep_ref: list | None = None,
     wait_stores: Callable[[], tuple] | None = None,
 ):
@@ -214,6 +218,8 @@ async def run_agent(
         emit("problem", problems.problem("stt_gpu", transcriber.notice, [], level="warning"))
     monitor_llm: LLMAgent | None = None     # created when the monitor opens, dropped when it reopens
     research_llm: LLMAgent | None = None    # same, for the deep-research mode
+    code_llm: LLMAgent | None = None        # same, for the Desenvolvimento mode
+    smart_llm: LLMAgent | None = None       # same, for the Smart PI (one session = one fixed prompt start)
 
     def research_news() -> bool:
         """A research milestone or result is waiting to be spoken."""
@@ -480,6 +486,32 @@ async def run_agent(
 
         monitoring = bool(monitor_ref and monitor_ref.get("on"))
         researching = bool(research_ref and research_ref.get("on"))
+        coding = bool(code_ref and code_ref.get("on"))
+        smarting = bool(smart_ref and smart_ref.get("on"))
+        # Smart PI: open and close by code, like the other modes.
+        if smart_ref is not None:
+            command = None
+            if not smarting and smart_agent.is_open_request(text):
+                command = ("smart_open", "Abrindo o Smart PI.")
+            elif smarting and smart_agent.is_close_request(text):
+                command = ("smart_close", "Smart PI fechado.")
+            if command:
+                emit("context_used", _NOTHING_USED)
+                emit(command[0])
+                await _deliver(emit, tts, mode(), [command[1]])
+                continue
+        # Desenvolvimento: open and close by code, like the other modes.
+        if code_ref is not None:
+            command = None
+            if not coding and code_agent.is_open_request(text):
+                command = ("code_open", "Abrindo o modo Desenvolvimento.")
+            elif coding and code_agent.is_close_request(text):
+                command = ("code_close", "Modo Desenvolvimento fechado.")
+            if command:
+                emit("context_used", _NOTHING_USED)
+                emit(command[0])
+                await _deliver(emit, tts, mode(), [command[1]])
+                continue
         # Deep research: cancel, open and close are decided by code, like the monitor.
         if research_ref is not None:
             command = None
@@ -525,9 +557,10 @@ async def run_agent(
         emit("status", "🤔 Processando...")
         mark_busy()      # holds the LTM reflection while the user waits
 
-        use_memory = memory.available and memory_active() and not monitoring and not researching
+        use_memory = memory.available and memory_active() and not monitoring and not researching and not coding
 
-        if use_memory:
+        # The Smart PI uses memory and documents, but never a cached chat answer: it must do the work.
+        if use_memory and not smarting:
             cached = await asyncio.to_thread(memory.cache_get, text)
             if cached:
                 emit("context_used", _NOTHING_USED)
@@ -546,7 +579,7 @@ async def run_agent(
         # With documents saved, every question looks them up (not only trigger words): the search
         # only returns pieces above the score floor, so unrelated questions get nothing. A follow-up
         # ("e o prazo?") carries the previous question when that one found pieces.
-        use_kb = (memory_active() and not monitoring and not researching and kb_store is not None and kb_store.available
+        use_kb = (memory_active() and not monitoring and not researching and not coding and kb_store is not None and kb_store.available
                   and kb_store.count() > 0)
         kb_query = f"{kb_context['question']} {text}" if kb_context["question"] else text
         kb_task = asyncio.create_task(asyncio.to_thread(
@@ -586,6 +619,23 @@ async def run_agent(
                 research_llm = LLMAgent(system_prompt=research_agent.prompt(), tools=research_tools.schemas,
                                         dispatch=research_tools.dispatch)
             agent = research_llm
+        elif coding:
+            if code_llm is None or code_ref.pop("fresh", False):
+                code_tools = code_ref["tools"]
+                code_llm = LLMAgent(system_prompt=code_agent.prompt(), tools=code_tools.schemas,
+                                    dispatch=code_tools.dispatch, think=True, max_tokens=code_agent.MAX_TOKENS)
+            code_ref["tools"].new_request()     # a Parar from the last request does not block this one
+            agent = code_llm
+        elif smarting:
+            if smart_llm is None or smart_ref.pop("fresh", False):
+                smart_tools = smart_ref["tools"]
+                smart_tools.start_session()
+                smart_llm = LLMAgent(system_prompt=smart_agent.prompt(), tools=smart_tools.schemas,
+                                     dispatch=smart_tools.dispatch, think=True, max_tokens=smart_agent.MAX_TOKENS,
+                                     max_rounds=smart_agent.MAX_ROUNDS, review=smart_tools.review,
+                                     shape=smart_tools.shape)
+            smart_ref["tools"].new_request()
+            agent = smart_llm
 
         reply_parts: list[str] = []
         history_before = len(agent.history)
@@ -594,7 +644,10 @@ async def run_agent(
         tts.first_audio_at = None
         try:
             emit("agent_start")
-            async for sentence in agent.chat_streaming(text, recall=recall, kb=kb_recall, profile=profile):
+            context = ("\n\n".join(c for c in (code_ref["tools"].workspace_context(), code_agent.references(text)) if c)
+                       if coding else smart_ref["tools"].workspace_context() if smarting else "")
+            async for sentence in agent.chat_streaming(text, recall=recall, kb=kb_recall, profile=profile,
+                                                       context=context):
                 if interrupt_event.is_set() or asleep():      # sent to the tray mid-reply: hush
                     break
                 if not reply_parts and turn:
@@ -639,7 +692,8 @@ async def run_agent(
         if not interrupt_event.is_set() and reply_parts and use_memory:
             full_reply = " ".join(reply_parts)
             # Calendar, e-mail and search change: the same question later must go to the source.
-            if not llm.used_tool:
+            # Only plain chat is cached: a mode's agent works on files and live data.
+            if agent is llm and not llm.used_tool:
                 await asyncio.to_thread(memory.cache_put, text, full_reply)
             reflection.register(text, full_reply)
 

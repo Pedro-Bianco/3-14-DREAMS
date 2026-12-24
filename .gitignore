@@ -39,3 +39,6 @@ installer/Output/
 .venv-dev/
 *.spec.bak
 
+
+# Agent benchmark output
+tests/eval/results/

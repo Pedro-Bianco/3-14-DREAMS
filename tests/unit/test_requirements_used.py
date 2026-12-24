@@ -23,6 +23,9 @@ INDIRECT = {
     "tzdata": "dados de fuso que o zoneinfo lê no Windows (agenda); não tem import",
     "openvino": "motor do openvino-genai (reconhecimento na placa Intel); fixado na versão medida",
     "openvino-tokenizers": "extensão que o openvino-genai carrega para o texto do Whisper; mesma versão",
+    "pandas": "biblioteca dos scripts do modo Desenvolvimento (planilhas); o app em si não importa",
+    "openpyxl": "biblioteca dos scripts do modo Desenvolvimento (.xlsx); o app em si não importa",
+    "matplotlib": "biblioteca dos scripts do modo Desenvolvimento (gráficos); o app em si não importa",
 }
 
 
