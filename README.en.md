@@ -50,6 +50,9 @@
   is highlighted, so you can see why it answered that way.
 - **[Development mode](#development-mode)**: PI writes Python scripts for calculations, spreadsheets and charts;
   each script shows on screen and only runs after you click Executar.
+- **[Smart PI](#smart-pi)**: a local copilot for a project folder. It plans, reads, edits, runs
+  Python and checks the result on its own, shows everything live in a mission-control tab and undoes
+  a request with one click. Also usable from VS Code and the terminal (`pi`).
 - **[Deep research](#deep-research)**: clears up the topic with multiple-choice questions,
   researches it on Wikipedia and in the news, reads the sources and writes a report with
   citations, stored in the document base.
@@ -217,12 +220,47 @@ or an API are **written, not run**: PI writes the project files (code, `requirem
 a README), each one approved by you, and explains how to run them. These guards stop the model's mistakes, not code written to defeat them, which is why
 approval is always yours. Available libraries: numpy, pandas, openpyxl, matplotlib and Pillow.
 
+## Smart PI
+
+The **Smart PI** button (or "abre o smart pi" by voice) turns PI into a multi-step copilot in the
+style of coding agents, with the model running on your PC. On first use you pick (or create) the
+**project folder**: inside it PI works without asking for approval at every step; outside it, it
+touches nothing.
+
+- **Does the whole job**: makes a plan, reads the files, creates files or edits exact snippets (the
+  rest of the file stays the same), runs Python to test and checks the result before answering. If
+  the answer names a file it never created, it goes back to finish.
+- **Mission control**: the tab shows the plan with the steps done, the live activity (including the
+  charts and images it makes), the project tree with what changed marked and the time spent.
+  **Abrir no VS Code** opens the folder to follow along, and **Trocar projeto** remembers recent folders.
+- **Undo a request**: before touching any file PI saves a restore point; one click brings the project
+  back to how it was before the last request (the last 5 are kept).
+- **Answers like an AI chat**: says one short sentence and shows the details on screen, with headings,
+  lists, tables, clickable links and a suggested next step.
+
+From **Smart PI → Conectar** you can install **the VS Code panel** (a π icon in the side bar opens
+the conversation; each request shows the plan, the activity and the answer, and changed files open
+in the editor; **Ctrl+Alt+P** asks from anywhere and right-clicking a selection asks about it) and
+**the `pi` terminal command** (`pi "fix the failing test"` shows the work live; `pi parar`,
+`pi desfazer` and `pi estado` do the rest).
+
+<p align="center"><img src="docs/smart-vscode.png" width="360" alt="Smart PI panel in VS Code fixing a bug: request, plan, activity and an answer with a table"></p>
+
+Both talk to the PI open on your computer through a local bridge (`127.0.0.1`) with a password that
+changes every time PI starts. Requests from web pages are refused, even with the password.
+
+Under the hood, Smart PI uses the ideas of coding agents such as the Codex CLI, adapted to a small
+model: a prompt that always starts the same (Ollama reuses its cache, so each step is fast), history
+summarized when it grows too long, tool output cut at the start and end, and a visible plan.
+`tests/eval/agent_bench` has 110 tasks (bugs, code, data, files, multi-step, proactivity, safety and
+honesty) to compare Smart PI with the Codex CLI.
+
 ## Privacy
 
 | Stays on your PC | Uses the internet, only when you ask or connect it |
 |---|---|
 | Your voice (audio is never written to disk) | Weather ([Open-Meteo](https://open-meteo.com)) |
-| Conversations and the AI that answers | Web search (opens in your browser; PI checks Wikipedia and the news feeds) and reading the pages you ask for |
+| Conversations and the AI that answers, including Smart PI requests from VS Code and the terminal (the bridge only accepts this PC) | Web search (opens in your browser; PI checks Wikipedia and the news feeds) and reading the pages you ask for |
 | Camera images | Gmail and Google Calendar, if connected |
 | Memory, document base and reminders | The browser, on the sites you ask for |
 | Settings and passwords (encrypted) | One-time downloads of models and Node |
@@ -324,7 +362,7 @@ python -m venv .venv-dev
 `tests/unit` and `tests/smoke` run without network, GPU or models (fake sources, chat model and sound;
 the few that need the downloaded models skip themselves) and run on every push in GitHub Actions. One
 of them searches every tracked file for personal data and secrets. `tests/eval` holds the evaluations
-with the real models and sources (tool choice, memory, monitoring, deep research), run by hand:
+with the real models and sources (tool choice, memory, monitoring, deep research, the 110 Smart PI tasks), run by hand:
 `python -m tests.eval.<name>`.
 
 Contributing (in Portuguese): [CONTRIBUTING.md](CONTRIBUTING.md) for the project rules,

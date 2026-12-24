@@ -54,6 +54,9 @@
   citações, que fica guardado na Base.
 - **[Modo Desenvolvimento](#modo-desenvolvimento)**: o PI escreve scripts Python para contas, planilhas e gráficos;
   cada script aparece na tela e só roda depois que você clicar em Executar.
+- **[Smart PI](#smart-pi)**: um copiloto local para uma pasta de projeto. Planeja, lê, edita, roda
+  Python e confere sozinho, mostra tudo ao vivo numa central de missão e desfaz o pedido com um
+  clique. Também dá para usar pelo VS Code e pelo terminal (`pi`).
 - **Abertura animada**: enquanto carrega, o centro da janela mostra anéis em estilo HUD e um anel de
   progresso que segue as etapas reais (memória, reconhecimento de voz, voz, modelo de conversa,
   microfone), com um som de abertura original — sintetizado pelo próprio projeto, sem trechos de
@@ -278,6 +281,46 @@ internet ou de APIs são **escritos, não executados**: o PI grava os arquivos d
 Essas travas protegem contra erros do modelo, não contra código feito para enganá-las: por isso a
 aprovação é sempre sua. Bibliotecas disponíveis: numpy, pandas, openpyxl, matplotlib e Pillow.
 
+## Smart PI
+
+O botão **Smart PI** (ou "abre o smart pi", por voz) transforma o PI num copiloto de várias etapas,
+no estilo dos agentes de programação, mas com o modelo rodando no seu PC. No primeiro uso você
+escolhe (ou cria) a **pasta do projeto**: dentro dela o PI trabalha sem pedir aprovação a cada passo;
+fora dela, não mexe em nada.
+
+- **Faz o trabalho inteiro**: monta um plano, lê os arquivos, cria ou edita trechos exatos (o resto
+  do arquivo fica igual), roda Python para testar e confere o resultado antes de responder. Se a
+  resposta cita um arquivo que ele não chegou a criar, volta para terminar.
+- **Central de missão**: a aba mostra o plano com os passos feitos, a atividade ao vivo (inclusive os
+  gráficos e imagens que ele gera), a árvore do projeto com o que mudou marcado e o tempo de trabalho.
+  **Abrir no VS Code** abre a pasta para acompanhar, e **Trocar projeto** lembra as pastas recentes.
+- **Desfazer pedido**: antes de mexer em qualquer arquivo, o PI guarda um ponto de restauração; um
+  clique volta o projeto como estava antes do último pedido (os 5 últimos ficam guardados).
+- **Responde como um chat de IA**: fala uma frase curta e mostra os detalhes na tela, com títulos,
+  listas, tabelas, links clicáveis e uma sugestão de próximo passo.
+
+### No VS Code e no terminal
+
+Em **Smart PI → Conectar** você instala:
+
+- **o painel no VS Code**: um ícone π na barra lateral abre a conversa com o Smart PI. Cada pedido
+  mostra o plano, a atividade e a resposta, e os arquivos que ele cria ou edita abrem no editor.
+  **Ctrl+Alt+P** faz um pedido de qualquer lugar, e o botão direito sobre um trecho selecionado
+  pergunta sobre ele;
+- **o comando `pi` no terminal**: `pi "corrige o teste que está falhando"` mostra o trabalho ao vivo
+  ali mesmo; `pi parar`, `pi desfazer` e `pi estado` fazem o resto.
+
+<p align="center"><img src="docs/smart-vscode.png" width="360" alt="Painel do Smart PI no VS Code corrigindo um bug: pedido, plano, atividade e resposta com tabela"></p>
+
+Os dois conversam com o PI aberto no seu computador por uma ponte local (`127.0.0.1`), com uma senha
+que muda a cada abertura. Pedidos vindos de páginas da web são recusados, mesmo que tenham a senha.
+
+Por dentro, o Smart PI usa as ideias dos agentes de programação como o Codex CLI, adaptadas para um
+modelo pequeno: começo do prompt sempre igual (o Ollama reaproveita o cache e cada passo fica rápido),
+histórico resumido quando cresce demais, saída de ferramenta cortada no começo e no fim e plano
+visível. `tests/eval/agent_bench` tem 110 tarefas (bugs, código, dados, arquivos, várias etapas,
+proatividade, segurança e honestidade) para comparar o Smart PI com o Codex CLI.
+
 ## Bandeja e palmas
 
 Em **Configurações → Bandeja**, o PI pode dormir ao lado do relógio em vez de fechar:
@@ -320,6 +363,7 @@ Em **Configurações → Bandeja**, o PI pode dormir ao lado do relógio em vez 
 | "Pesquisa a fundo sobre baterias de sódio" | Abre a Pesquisa profunda e escreve o relatório |
 | "Abre o monitoramento" | Troca a aparência pelo globo com satélites, terremotos e rádios |
 | "Modo de desenvolvimento" e depois "faz uma planilha de gastos com um gráfico por mês" | Mostra o script; ao clicar em Executar, cria a planilha e o gráfico |
+| "Abre o smart pi" e depois "acha o bug do app.py e corrige" | Lê o código, corrige, roda os testes e mostra o que mudou |
 | "Me lembra de pagar a conta na sexta" | Cria o lembrete e avisa no dia |
 | "Me lembra de tirar o bolo daqui a 40 minutos" | Avisa na hora, mesmo com o PI dormindo na bandeja |
 | "Modo trabalho" | Roda a rotina "trabalho" e diz o que fez |
@@ -337,7 +381,7 @@ Em **Configurações → Bandeja**, o PI pode dormir ao lado do relógio em vez 
 | Fica no seu PC | Usa a internet, só quando você pede ou liga |
 |---|---|
 | Sua voz (o áudio nem é gravado em disco), inclusive a escuta de palmas na bandeja | Clima ([Open-Meteo](https://open-meteo.com)) |
-| As conversas e a IA que responde | Busca na web (abre no seu navegador; o PI consulta a Wikipédia e os feeds de notícias) e leitura das páginas que você pedir |
+| As conversas e a IA que responde, inclusive os pedidos ao Smart PI pelo VS Code e pelo terminal (a ponte só aceita este PC) | Busca na web (abre no seu navegador; o PI consulta a Wikipédia e os feeds de notícias) e leitura das páginas que você pedir |
 | A imagem da câmera | Gmail e Agenda do Google, se você conectar |
 | Memória, base de documentos e lembretes | Navegador, nos sites que você pedir |
 | Suas preferências e senhas (cifradas) | Downloads de modelos e do Node, uma vez |
@@ -384,6 +428,8 @@ Tudo o que é seu fica em `%LOCALAPPDATA%\PIDreams`, separado do programa:
 | `secrets.bin` | Chaves de integrações, cifradas pelo Windows (só o seu usuário lê) |
 | `data\qdrant` | Memória e base de documentos |
 | `models` | Modelos de IA baixados |
+| `trabalho` | Pasta de trabalho do modo Desenvolvimento |
+| `smart` | Pontos de restauração do Smart PI, o comando `pi` e a senha da ponte local (trocada a cada abertura) |
 | `logs\pi_dreams.log` | Registro de funcionamento, útil para relatar problemas |
 
 O áudio do microfone é processado só na memória e nunca é gravado em disco.
@@ -477,12 +523,13 @@ python -m venv .venv-dev
   modelo de conversa e som são falsos; os poucos que precisam dos modelos baixados se pulam sozinhos) e
   rodam a cada envio no GitHub Actions. Um deles procura dados pessoais e segredos em todos os arquivos
   versionados. `tests/eval` tem as avaliações com os modelos e as fontes reais (escolha de ferramenta,
-  memória, Monitoramento, Pesquisa profunda), rodadas à mão: `python -m tests.eval.<nome>`.
+  memória, Monitoramento, Pesquisa profunda, as 110 tarefas do Smart PI), rodadas à mão:
+  `python -m tests.eval.<nome>`.
 
 - **Estrutura**: `pidreams/core` (caminhos, configurações, log, segredos), `agent` (conversa,
   ferramentas, personas, avisos de problema), `audio`, `stt`, `memory` (memória, Base, mapa),
-  `research` (Pesquisa profunda), `monitor` (Monitoramento), `mcp` (conexões), `pc` (controle do
-  PC), `camera`, `hardware` (GPU, Ollama, modelos) e `ui` (janelas, painéis e aparências); o
+  `research` (Pesquisa profunda), `monitor` (Monitoramento), `code` (modo Desenvolvimento), `smart`
+  (Smart PI, ponte local, painel do VS Code e comando `pi`), `mcp` (conexões), `pc` (controle do PC), `camera`, `hardware` (GPU, Ollama, modelos) e `ui` (janelas, painéis e aparências); o
   instalador fica em `installer`.
 - **Build do instalador**: `powershell -ExecutionPolicy Bypass -File installer\build.ps1`
   (precisa do [Inno Setup 6](https://jrsoftware.org/isinfo.php)).
